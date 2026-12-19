@@ -313,13 +313,16 @@ export function makeViewport(svg, world, { onTap, onDoubleTap }) {
       const r = size();
       const w = Math.max(...xs) - Math.min(...xs) + 200;
       const h = Math.max(...ys) - Math.min(...ys) + 160;
-      const usable = r.height - 70; // keep clear of the Key button at the bottom
+      // keep clear of the filter buttons and colour key at the top, and the Key button at the bottom
+      const { r: box, z } = screen();
+      const bars = [...document.querySelectorAll('.stage-top > *')].filter((e) => !e.hidden && e.offsetParent);
+      const top = Math.max(0, ...bars.map((e) => (e.getBoundingClientRect().bottom - box.top) / z)) + 6;
+      const usable = r.height - 70 - top;
       const k = Math.min(1.2, Math.max(0.25, Math.min(r.width / w, usable / h)));
       const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
       const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
-      // centre in the area above the legend
       const tx = r.width / 2 - cx * k;
-      const ty = usable / 2 + 20 - cy * k;
+      const ty = top + usable / 2 + 20 - cy * k;
       animateTo(tx, ty, k);
     },
     zoom(f) {

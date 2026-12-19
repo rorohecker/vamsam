@@ -35,7 +35,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .views { display: flex; gap: 18px; }
 .tab { font: 500 14px var(--mincho); color: var(--muted); background: none; border: 0; border-bottom: 3px solid transparent; height: 44px; padding: 0 2px; cursor: pointer; }
 .tab.is-active { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
-.finder { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 1 auto; font: 500 13px var(--mincho); color: var(--muted); min-width: 0; }
+.finder { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 1 auto; font: 500 13px var(--mincho); color: var(--muted); min-width: min-content; } /* never narrower than its boxes, so it can't slide under the tools */
 .finder > label, .finder > span { white-space: nowrap; }
 .finder-box { position: relative; flex: 1 1 270px; min-width: 84px; }
 .finder-box.from-box { flex: 0 1 96px; min-width: 64px; }
@@ -258,6 +258,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
   .toggle .toggle-text { display: none; }
   .mountains { width: 340px; height: 190px; }
   .add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tree-switch { max-width: 140px; }
+  .finder { gap: 4px; }
+  .finder-box { min-width: 72px; }
+  .finder-box.from-box { min-width: 52px; }
+  .tools { gap: 2px; margin-left: 6px; }
 }
 @media (max-height: 680px) {
   .shell { grid-template-rows: 54px minmax(0, 1fr); }

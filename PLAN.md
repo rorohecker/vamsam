@@ -1,6 +1,6 @@
 # Family tree app: plan
 
-Working name: **Vamsam** (ÃƒÂ Ã‚Â®Ã‚ÂµÃƒÂ Ã‚Â®Ã‚Â®ÃƒÂ Ã‚Â¯Ã‚ÂÃƒÂ Ã‚Â®Ã…Â¡ÃƒÂ Ã‚Â®Ã‚Â®ÃƒÂ Ã‚Â¯Ã‚Â, "lineage"). It can change.
+Working name: **Vamsam** (ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€šÃ‚ÂµÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€šÃ‚Â®ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â¯Ãƒâ€šÃ‚ÂÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€šÃ‚Â®ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â¯Ãƒâ€šÃ‚Â, "lineage"). It can change.
 Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `design/project/`)
 
 ## Decisions so far
@@ -22,9 +22,9 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 - **Permanent hidden IDs** for every person, relationship and change from day one. Merging, undo and "what changed" all depend on them.
 - **Change log** (append-only) behind autosave: unlimited undo, "show the tree as of last week", and the source of merge previews.
-- **Install guide for relatives**: unsigned apps show a warning. Windows: SmartScreen ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ "More info" ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ "Run anyway". Mac: open once, then System Settings ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ Privacy & Security ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ "Open Anyway". Tauri's updater uses its own free signing key, so updates still work.
+- **Install guide for relatives**: unsigned apps show a warning. Windows: SmartScreen ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ "More info" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ "Run anyway". Mac: open once, then System Settings ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Privacy & Security ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ "Open Anyway". Tauri's updater uses its own free signing key, so updates still work.
 - **Custom term per person**: Tamil terms vary by region and family, so any person's term can be overridden by hand.
-- **Visible privacy labels** in the person panel: "Notes Ãƒâ€šÃ‚Â· private, never shared", "Only the profile photo is shared".
+- **Visible privacy labels** in the person panel: "Notes ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· private, never shared", "Only the profile photo is shared".
 
 ## Data model
 
@@ -35,7 +35,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 ## Phases
 
-1. **MVP** ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ (2026-12-18): data model, sumi tree canvas, add parent/child/sibling/partner, person panel, autosave to SQLite, undo/redo, relationship finder with Tamil terms, profile photos.
+1. **MVP** ÃƒÆ’Ã‚Â¢Ãƒâ€¦Ã¢â‚¬Å“ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ (2026-12-18): data model, sumi tree canvas, add parent/child/sibling/partner, person panel, autosave to SQLite, undo/redo, relationship finder with Tamil terms, profile photos.
 2. **Make it yours**: final sumi-ink styling, color legend, relationship finder (English + Tamil terms), photos.
 3. **Share**: family file export/import, merge review screen, installers and the install guide.
 4. **Connect**: Google Photos picker import, Google Drive backup, GEDCOM import/export, contacts import.
@@ -64,7 +64,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 ## Done in 0.4.0
 
-- Version number in ÃƒÂ¢Ã¢â‚¬Â¹Ã‚Â¯ ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ About & updates; auto-updater (signed with a free key, published by the Installers workflow)
+- Version number in ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹Ãƒâ€šÃ‚Â¯ ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ About & updates; auto-updater (signed with a free key, published by the Installers workflow)
 
 ## Done in 0.5.0
 
@@ -72,7 +72,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   separate tree". New people (with how they connect), new links, changed details side by side with
   per-field Yours/Theirs, changed photos, removals in their copy, and things you removed earlier.
   Defaults come from per-field edit times (`_ft`); removals from each tree's removed list (meta `removed`).
-  A "Before a merge" version is saved and the merge is one undo step. Menu: Merge changes from a family fileÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦
+  A "Before a merge" version is saved and the merge is one undo step. Menu: Merge changes from a family fileÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦
 - Version tolerance: files carry meta `format` (FORMAT = 2) and `shared` (who, when, app version).
   Unknown fields and values from newer apps are kept, shown read-only, and carried through merges;
   newer files open with a notice to update. Older files (no edit times / removed list) still merge.
@@ -92,7 +92,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 ## Done in 0.6.0
 
 - Photos & recordings per person: add many photos (resized to 2000 px), viewer with caption/date,
-  arrows, "use as profile photo", remove; voice files (mp3, m4a, wav, opusÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦) and in-app recording
+  arrows, "use as profile photo", remove; voice files (mp3, m4a, wav, opusÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦) and in-app recording
 - Stored as `media` rows (details: merge/undo like everything else) + `media_data` blobs fetched on demand;
   unused blobs are tidied when a tree opens
 - Everyday family files leave them out; "Share with photos & recordings" makes the bigger file;
@@ -100,7 +100,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 ## Done in 0.7.0
 
-- Window fits the screen on laptops with 125ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“150 % scaling, and remembers its size and place
+- Window fits the screen on laptops with 125ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ150 % scaling, and remembers its size and place
 - Children hang from the middle of the couple: sibling groups share one branch; "Check family links"
   repairs children linked to only one parent (and adding a partner asks which children are theirs)
 - Picking someone colours their parents (green), brothers & sisters (gold), children (purple) and the
@@ -137,5 +137,14 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Layout built outward from you: dad's side left, mum's side right; in each family the sibling on your own line sits nearest the middle, so parents and siblings are closest, then aunts and uncles, then cousins
 - Two candidate layouts (closeness-first, crossing-first); the one with fewer crossing lines wins, closeness on a tie; a swap pass removes remaining crossings; family lookups cached (about 13x faster)
 - Relationships: brothers and sisters linked without their parents count as blood relatives (no more 'Related by marriage' for a dad's sister); step-siblings named; other in-laws described by the chain, e.g. 'Brother's wife's sister'
+
+## Done in 0.8.1
+
+- Bug sweep: a third birth parent can no longer be added by mistake (step, adoptive, foster or guardian offered instead)
+- Fit to view keeps the top of the tree clear of the filter buttons and colour key
+- Search boxes no longer slide under the undo button in small windows
+- New empty tree shows its own name in the title bar; welcome form no longer pre-selects 'Other'
+- Deleting the tree you're in can't leave a save landing in the deleted tree
+- Undo/redo selects and centres whoever comes back
 
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

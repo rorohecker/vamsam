@@ -271,6 +271,8 @@ async function renderWelcome() {
   const trees = await api.listTrees();
   const others = trees.filter((t) => t.id !== tree.id);
   $('#welcome-trees').hidden = !others.length;
+  document.title = tree.name ? `${tree.name} — Vamsam` : 'Vamsam';
+  $('#tree-name').textContent = tree.name || 'Family tree';
   $('#welcome-lede').textContent = tree.id
     ? `Start “${tree.name}” by adding yourself. Then add parents, siblings, partners and children.`
     : 'Your family tree grows out from you. Start with yourself, then add parents, siblings, partners and children.';
@@ -719,12 +721,13 @@ async function openTrees() {
       );
       if (!ok) return;
       await safely(async () => {
+        const current = id === tree.id;
+        if (current) closeTree(); // first, so no save can land in the deleted tree
         await api.trashTree(id);
         delete L.selfByTree[id];
         setSetting('selfByTree', L.selfByTree);
-        if (id === tree.id) {
+        if (current) {
           const rest = await api.listTrees();
-          closeTree();
           if (rest.length) await show(rest[0].id);
           else renderAll();
         }
@@ -1341,11 +1344,21 @@ async function addRelative(kind, personId) {
   }
 }
 
+/** Undo / redo; someone who comes back (an undone removal, a redone add) is selected and shown. */
+function stepHistory(fn) {
+  const before = new Set(Object.keys(S.people));
+  if (!fn()) return;
+  const back = Object.keys(S.people).find((id) => !before.has(id));
+  if (back) ui.selected = back;
+  renderAll();
+  const p = back && ui.pos.get(back);
+  if (p) viewport.centerOn(p.x, p.y);
+}
 function doUndo() {
-  if (undo()) renderAll();
+  stepHistory(undo);
 }
 function doRedo() {
-  if (redo()) renderAll();
+  stepHistory(redo);
 }
 
 /* ---------------- wiring ---------------- */
@@ -1499,7 +1512,7 @@ $('#welcome-form').addEventListener('submit', (e) => {
         given: fd.get('given').trim(),
         middle: (fd.get('middle') || '').trim(),
         family,
-        gender: fd.get('gender') === 'other' ? '' : fd.get('gender'),
+        gender: ['male', 'female'].includes(fd.get('gender')) ? fd.get('gender') : '',
         born: readDate(form, 'born'),
         livesIn: fd.get('livesIn').trim(),
       }),

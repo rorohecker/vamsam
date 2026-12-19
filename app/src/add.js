@@ -23,18 +23,20 @@ export function openAdd(dialog, kind, personId) {
   if (kind === 'parent') {
     const parents = parentLinks(personId).filter((x) => x.link.type !== 'step');
     const existing = parents.flatMap((x) => x.union.partners).map((id) => esc(shortName(P(id))));
+    const full = parents.filter((x) => x.link.type === 'birth').flatMap((x) => x.union.partners).length >= 2; // already two birth parents
     extra = `
       <div class="fld wide"><label for="a-type">How are they ${name}’s parent?</label>
         <select id="a-type" name="type">
-          <option value="birth">Birth parent</option>
+          <option value="birth"${full ? ' disabled' : ''}>Birth parent${full ? ` (${name} already has two)` : ''}</option>
           <option value="adopted">Adoptive parent</option>
-          <option value="step">Step-parent (married to a parent)</option>
+          <option value="step"${full ? ' selected' : ''}>Step-parent (married to a parent)</option>
           <option value="foster">Foster parent</option>
           <option value="guardian">Guardian</option>
         </select></div>
       <div class="fld wide" data-show-for="step"><label for="a-stepof">Married to</label>
         <select id="a-stepof" name="stepOf">${parents.flatMap((x) => x.union.partners).map((id) => `<option value="${esc(id)}">${esc(fullName(P(id)))}</option>`).join('') || '<option value="">(add a birth parent first)</option>'}</select></div>
-      ${existing.length ? `<p class="hint" data-show-for="birth">${name} already has ${existing.join(' and ')} as ${existing.length > 1 ? 'parents' : 'a parent'}. ${existing.length === 1 ? 'The new parent will be paired with them.' : ''}</p>` : ''}`;
+      ${full ? `<p class="hint">${name} already has ${existing.join(' and ')} as birth parents, so a new parent can be a step-parent, adoptive parent, foster parent or guardian.</p>` : ''}
+      ${existing.length && !full ? `<p class="hint" data-show-for="birth">${name} already has ${existing.join(' and ')} as ${existing.length > 1 ? 'parents' : 'a parent'}. ${existing.length === 1 ? 'The new parent will be paired with them.' : ''}</p>` : ''}`;
   }
   if (kind === 'child') {
     const unions = unionsOf(personId).filter((u) => u.partners.length === 2);

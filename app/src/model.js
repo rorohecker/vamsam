@@ -137,6 +137,8 @@ export function changedFields(a = {}, b = {}) {
 export const isPrivateField = (k) => PRIVATE.has(k);
 
 export function closeTree() {
+  clearTimeout(saveTimer); // a save still waiting must not land in the next (or a deleted) tree
+  saveTimer = null;
   tree.id = null;
   tree.name = '';
   S.people = {};
