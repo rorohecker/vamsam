@@ -55,4 +55,11 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Bundled fonts, text size, window-size layouts, fuzzy search, arrow-key navigation
 - Windows installer; GitHub Actions workflow for Windows + Mac installers; INSTALL.md for relatives
 
+## Done in 0.3.0
+
+- Stars & signs (optional): Western sign from the birthday; nakshatra, rasi, Tamil birth month, birth time;
+  "work out from the birthday" (IST, flagged when near a star change); next star birthday, also in the coming-up list
+- More about them (optional): work, education, native place, languages, gothram, kula deivam, blood group, website, resting place
+- MIT licence; the page itself can no longer scroll out of place
+
 Next: phase 3 merge review screen (accept / skip each change from a relative's file).

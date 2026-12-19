@@ -16,7 +16,7 @@
   --tamil: 'Noto Serif Tamil', 'Latha', 'Tamil Sangam MN', serif;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; }
+html, body { margin: 0; height: 100%; overflow: hidden; overflow: clip; }
 body { background: var(--paper); color: var(--ink); font: 14px/1.45 var(--gothic); overflow: hidden; }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -24,7 +24,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--seal); outline-offset: 2px; }
 
 /* ---------- layout ---------- */
-.shell { height: calc(100vh / var(--page-zoom, 1)); display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px); grid-template-rows: 64px minmax(0, 1fr); }
+.shell { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px); grid-template-rows: 64px minmax(0, 1fr); }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: clamp(12px, 2vw, 28px); padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--paper); flex-wrap: nowrap; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
 .tree-switch { background: none; border: 1px solid transparent; border-radius: 2px; padding: 4px 8px 4px 4px; cursor: pointer; flex: 0 1 auto; min-width: 0; max-width: 300px; height: 44px; }
@@ -279,3 +279,15 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
 .bday-when small, .bday-who small { font-size: 12px; color: var(--muted); }
 .bday-list .muted { padding: 14px 0; }
 .dlg .fine { font: 400 12px/1.5 var(--gothic); color: var(--muted); }
+
+/* ---------- stars & optional fields ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.chips .status-chip { margin: 0; }
+.lbl { font-size: 11px; color: var(--muted); }
+.readout { padding: 6px 2px; font: 500 14px var(--mincho); border-bottom: 1px dotted var(--line); }
+.hint.warn { color: var(--seal); margin-top: 8px; }
+.star-next { margin: 10px 0 0; padding: 10px 12px; background: var(--paper); border-left: 3px solid var(--seal); font: 500 14px var(--mincho); }
+.star-next b { display: block; font-size: 11px; letter-spacing: .06em; color: var(--muted); font-family: var(--gothic); }
+.astro .fine { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
+.astro .text-btn { margin-top: 8px; }
+.status-chip { font-family: var(--gothic), 'Segoe UI Symbol', 'Apple Symbols', sans-serif; }

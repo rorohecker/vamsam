@@ -11,7 +11,8 @@ import { relate } from './kinship.js';
 import { openAdd } from './add.js';
 import { loadSample } from './sample.js';
 import { dateInputs, readDate, daysUntil, ageOn, dayMonth } from './dates.js';
-import { personStatus } from './panel.js';
+import { personStatus, starBirthday } from './panel.js';
+import { NAKSHATRAS } from './astro.js';
 
 const $ = (s) => document.querySelector(s);
 const ui = { selected: null, view: 'everyone', pos: new Map() };
@@ -463,6 +464,11 @@ function upcoming(ahead = 60) {
       out.push({ kind: 'birthday', ids: [p.id], days: n.days, date: dayMonth(p.born), turning: age });
     }
   }
+  for (const p of Object.values(S.people)) {
+    const n = starBirthday(p);
+    if (n && n.days <= ahead)
+      out.push({ kind: 'star', ids: [p.id], days: n.days, date: dayMonth(`--${String(n.date.getMonth() + 1).padStart(2, '0')}-${String(n.date.getDate()).padStart(2, '0')}`), star: NAKSHATRAS[+p.nakshatra][0] });
+  }
   for (const u of Object.values(S.unions)) {
     if (u.partners.length !== 2 || !['married', 'partnered'].includes(u.status || 'married')) continue;
     if (u.partners.some((id) => P(id)?.living === false)) continue;
@@ -490,16 +496,18 @@ function openBirthdays() {
   d.innerHTML = `
     <form method="dialog">
       <h2 id="bday-title">Coming up</h2>
-      <p class="hint">Birthdays and wedding anniversaries in the next three months.</p>
+      <p class="hint">Birthdays, star birthdays and wedding anniversaries in the next three months.</p>
       <ul class="bday-list">
         ${
           list
             .map((b) => {
               const names = b.ids.map((id) => esc(fullName(P(id)))).join(' &amp; ');
-              const rel = self && b.kind === 'birthday' ? relate(self, b.ids[0]) : null;
+              const rel = self && b.kind !== 'anniversary' ? relate(self, b.ids[0]) : null;
               const term = b.ids[0] === self ? 'You' : rel ? (L.showTamil !== false && rel.ta?.latin ? rel.ta.latin : rel.en) : '';
               const what =
-                b.kind === 'birthday'
+                b.kind === 'star'
+                  ? `Star birthday · ${b.star}`
+                  : b.kind === 'birthday'
                   ? b.turning != null && b.turning > 0
                     ? `Turns ${b.turning}`
                     : 'Birthday'

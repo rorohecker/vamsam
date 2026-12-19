@@ -7,6 +7,20 @@ import {
 import { relate } from './kinship.js';
 import { esc, INK, SEAL } from './tree.js';
 import { dateInputs, readDate, formatDate, ageOn } from './dates.js';
+import { NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday } from './astro.js';
+
+const BLOOD = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
+const MORE_FIELDS = ['occupation', 'education', 'nativePlace', 'gothram', 'kulaDeivam', 'bloodGroup', 'languages', 'website', 'restingPlace'];
+
+/** The person's Tamil birth month: what they set, else worked out from their birthday. */
+export function tamilMonthOf(p) {
+  return p.tamilMonth !== undefined && p.tamilMonth !== '' ? +p.tamilMonth : birthTamilMonth(p.born);
+}
+export function starBirthday(p) {
+  if (p.living === false || p.nakshatra === undefined || p.nakshatra === '') return null;
+  return nextStarBirthday(p.nakshatra, tamilMonthOf(p));
+}
+const when = (d) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
 
 const LINK_TYPES = [
   ['birth', 'Birth'],
@@ -94,7 +108,7 @@ export function renderPanel(el, id, ctx) {
     <div class="p-title">
       <h2>${esc(fullName(p))}</h2>
       ${sub ? `<p class="sub">${esc(sub)}</p>` : ''}
-      ${status.label ? `<p class="status-chip">${esc(status.label)}</p>` : ''}
+      ${chips(p, status, ctx.showTamil)}
     </div>
   </div>
 
@@ -148,6 +162,27 @@ export function renderPanel(el, id, ctx) {
       ${field(id, 'birthName', 'Birth / maiden name')}
       ${field(id, 'nativeName', 'Name in Tamil / native script', { wide: true })}
       ${field(id, 'placesLived', 'Places lived before', { wide: true, placeholder: 'Madurai, Chennai…' })}
+    </div>
+  </details>
+
+  <details${p.nakshatra || p.rasi || p.birthTime ? ' open' : ''} class="astro">
+    <summary>Stars &amp; signs <small>optional</small></summary>
+    ${astroSection(p, ctx.showTamil)}
+  </details>
+
+  <details${MORE_FIELDS.some((k) => p[k]) ? ' open' : ''}>
+    <summary>More about them <small>optional</small></summary>
+    <div class="grid2">
+      ${field(id, 'occupation', 'Work / occupation')}
+      ${field(id, 'education', 'Education')}
+      ${field(id, 'nativePlace', 'Native place (oor)', { placeholder: 'Ancestral town or village' })}
+      ${field(id, 'languages', 'Languages', { placeholder: 'Tamil, English' })}
+      ${field(id, 'gothram', 'Gothram')}
+      ${field(id, 'kulaDeivam', 'Family deity (kula deivam)')}
+      <div class="fld"><label for="f-bloodGroup">Blood group</label>
+        <select id="f-bloodGroup" data-field="bloodGroup"><option value="">—</option>${BLOOD.map((b) => `<option${p.bloodGroup === b ? ' selected' : ''}>${b}</option>`).join('')}</select></div>
+      ${field(id, 'website', 'Website / social', { placeholder: 'instagram.com/…' })}
+      ${p.living === false ? field(id, 'restingPlace', 'Resting place', { wide: true, placeholder: 'Cemetery, or where ashes were scattered' }) : ''}
     </div>
   </details>
 
@@ -240,9 +275,10 @@ function bind(el, id, ctx) {
       const val = inp.type === 'checkbox' ? inp.checked : inp.value;
       mutate((s) => {
         s.people[id][key] = val;
+        if (key === 'nakshatra' || key === 'rasi') delete s.people[id].astroUnsure; // chosen by hand now
       }, { key: `${id}.${key}` });
       // structural fields need the panel redrawn; text fields only the tree
-      ctx.onChange(key === 'living' || key === 'gender' || key === 'relStatus');
+      ctx.onChange(['living', 'gender', 'relStatus', 'nakshatra', 'rasi', 'tamilMonth', 'birthTime'].includes(key));
     });
   });
   el.querySelectorAll('[data-date]').forEach((f) => {
@@ -327,6 +363,17 @@ function bind(el, id, ctx) {
     ctx.onChange(true);
   });
 
+  el.querySelector('[data-act="astro-auto"]')?.addEventListener('click', () => {
+    const p = P(id);
+    const r = fromBirth(p.born, p.birthTime);
+    if (!r) return;
+    mutate((s) => {
+      s.people[id].nakshatra = String(r.nakshatra);
+      s.people[id].rasi = String(r.rasi);
+      s.people[id].astroUnsure = !r.sure;
+    });
+    ctx.onChange(true);
+  });
   el.querySelector('[data-act="whoami"]')?.addEventListener('click', () => ctx.onWhoAmI());
   el.querySelector('[data-act="setself"]')?.addEventListener('click', () => {
     setSelf(id);
@@ -373,4 +420,38 @@ function refreshSub(el, id) {
     el.querySelector('.p-title h2').after(sub);
   }
   if (sub) sub.textContent = text;
+}
+
+function chips(p, status, showTamil) {
+  const out = [];
+  if (status.label) out.push(status.label);
+  const w = westernSign(p.born);
+  if (w) out.push(`${w.symbol} ${w.name}`);
+  if (p.rasi !== undefined && p.rasi !== '') out.push(`${RASIS[+p.rasi][2]} ${RASIS[+p.rasi][0]} rasi`);
+  if (p.nakshatra !== undefined && p.nakshatra !== '') out.push(`${NAKSHATRAS[+p.nakshatra][0]} star`);
+  return out.length ? `<p class="chips">${out.map((c) => `<span class="status-chip">${esc(c)}</span>`).join('')}</p>` : '';
+}
+
+function astroSection(p, showTamil) {
+  const ta = (t) => (showTamil ? ` · ${t}` : '');
+  const w = westernSign(p.born);
+  const autoMonth = birthTamilMonth(p.born);
+  const canWork = fromBirth(p.born, p.birthTime);
+  const next = starBirthday(p);
+  return `
+    <p class="hint">For star birthdays and horoscopes. Everything here is optional.</p>
+    <div class="grid2">
+      <div class="fld"><span class="lbl">Western sign</span><span class="readout">${w ? esc(`${w.symbol} ${w.name}`) : '<span class="muted">Add a birthday</span>'}</span></div>
+      <div class="fld"><label for="f-birthTime">Time of birth</label><input id="f-birthTime" type="time" data-field="birthTime" value="${esc(p.birthTime || '')}"></div>
+      <div class="fld"><label for="f-nakshatra">Star (nakshatram)</label>
+        <select id="f-nakshatra" data-field="nakshatra"><option value="">—</option>${NAKSHATRAS.map(([l, t], i) => `<option value="${i}"${String(p.nakshatra) === String(i) ? ' selected' : ''}>${l}${ta(t)}</option>`).join('')}</select></div>
+      <div class="fld"><label for="f-rasi">Moon sign (rasi)</label>
+        <select id="f-rasi" data-field="rasi"><option value="">—</option>${RASIS.map(([l, t, s], i) => `<option value="${i}"${String(p.rasi) === String(i) ? ' selected' : ''}>${s} ${l}${ta(t)}</option>`).join('')}</select></div>
+      <div class="fld wide"><label for="f-tamilMonth">Tamil birth month</label>
+        <select id="f-tamilMonth" data-field="tamilMonth"><option value="">${autoMonth != null ? `Auto · ${TAMIL_MONTHS[autoMonth][0]}` : 'Not set'}</option>${TAMIL_MONTHS.map(([l, t], i) => `<option value="${i}"${String(p.tamilMonth) === String(i) ? ' selected' : ''}>${l}${ta(t)}</option>`).join('')}</select></div>
+    </div>
+    ${canWork ? `<button class="text-btn" data-act="astro-auto">Work out star and rasi from the birthday${p.birthTime ? ' and time' : ''}</button>` : ''}
+    ${p.astroUnsure ? '<p class="hint warn">The star changed close to this birth time, so check it against a horoscope.</p>' : ''}
+    ${next ? `<p class="star-next"><b>Next star birthday</b> ${esc(when(next.date))}${next.days === 0 ? ' · today' : ` · in ${next.days} days`}</p>` : ''}
+    ${canWork ? '<p class="fine">Worked out for Indian time (IST). Star birthdays use sunrise where you are. Check a panchangam for important dates.</p>' : ''}`;
 }

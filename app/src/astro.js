@@ -1,0 +1,138 @@
+// Astrology helpers: Western sun sign, and the Tamil (sidereal) rasi, nakshatra and month.
+//
+// Moon and sun positions use a short version of Meeus' series (accurate to roughly 0.3°), with
+// the Lahiri ayanamsa. A nakshatra spans 13.3°, so results are right except within a few hours
+// of a star changing; the app always says to check a panchangam for those.
+
+import { parseDate } from './dates.js';
+
+export const NAKSHATRAS = [
+  ['Ashwini', 'அசுவினி'], ['Bharani', 'பரணி'], ['Karthigai', 'கார்த்திகை'], ['Rohini', 'ரோகிணி'],
+  ['Mirugaseerisham', 'மிருகசீரிடம்'], ['Thiruvathirai', 'திருவாதிரை'], ['Punarpoosam', 'புனர்பூசம்'],
+  ['Poosam', 'பூசம்'], ['Ayilyam', 'ஆயில்யம்'], ['Magam', 'மகம்'], ['Pooram', 'பூரம்'], ['Uthiram', 'உத்திரம்'],
+  ['Hastham', 'அஸ்தம்'], ['Chithirai', 'சித்திரை'], ['Swathi', 'சுவாதி'], ['Visakam', 'விசாகம்'],
+  ['Anusham', 'அனுஷம்'], ['Kettai', 'கேட்டை'], ['Moolam', 'மூலம்'], ['Pooradam', 'பூராடம்'],
+  ['Uthiradam', 'உத்திராடம்'], ['Thiruvonam', 'திருவோணம்'], ['Avittam', 'அவிட்டம்'], ['Sadhayam', 'சதயம்'],
+  ['Poorattathi', 'பூரட்டாதி'], ['Uthirattathi', 'உத்திரட்டாதி'], ['Revathi', 'ரேவதி'],
+];
+// U+FE0E asks for the plain text glyph rather than a coloured emoji
+const SYM = ['♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓'].map((s) => s + '\uFE0E');
+export const RASIS = [
+  ['Mesham', 'மேஷம்'], ['Rishabam', 'ரிஷபம்'], ['Mithunam', 'மிதுனம்'], ['Kadagam', 'கடகம்'],
+  ['Simmam', 'சிம்மம்'], ['Kanni', 'கன்னி'], ['Thulam', 'துலாம்'], ['Viruchigam', 'விருச்சிகம்'],
+  ['Dhanusu', 'தனுசு'], ['Magaram', 'மகரம்'], ['Kumbam', 'கும்பம்'], ['Meenam', 'மீனம்'],
+].map(([l, t], i) => [l, t, SYM[i]]);
+export const TAMIL_MONTHS = [
+  ['Chithirai', 'சித்திரை'], ['Vaikasi', 'வைகாசி'], ['Aani', 'ஆனி'], ['Aadi', 'ஆடி'], ['Avani', 'ஆவணி'],
+  ['Purattasi', 'புரட்டாசி'], ['Aippasi', 'ஐப்பசி'], ['Karthigai', 'கார்த்திகை'], ['Margazhi', 'மார்கழி'],
+  ['Thai', 'தை'], ['Maasi', 'மாசி'], ['Panguni', 'பங்குனி'],
+];
+// Western signs: [name, symbol index, start month, start day]
+const WESTERN = [
+  ['Capricorn', 9, 12, 22], ['Aquarius', 10, 1, 20], ['Pisces', 11, 2, 19], ['Aries', 0, 3, 21],
+  ['Taurus', 1, 4, 20], ['Gemini', 2, 5, 21], ['Cancer', 3, 6, 21], ['Leo', 4, 7, 23],
+  ['Virgo', 5, 8, 23], ['Libra', 6, 9, 23], ['Scorpio', 7, 10, 23], ['Sagittarius', 8, 11, 22],
+];
+
+/** Western sun sign from a birthday, e.g. { name: 'Leo', symbol: '♌' }. Needs day and month. */
+export function westernSign(born) {
+  const { m, d } = parseDate(String(born || '').replace(/^--/, '2000-'));
+  if (!m || !d) return null;
+  const v = m * 100 + d;
+  let best = WESTERN[0]; // Capricorn wraps the year end
+  for (const w of WESTERN.slice(1)) if (v >= w[2] * 100 + w[3]) best = w;
+  if (v >= 1222) best = WESTERN[0];
+  return { name: best[0], symbol: SYM[best[1]] };
+}
+
+/* ---------------- positions ---------------- */
+
+const rad = Math.PI / 180;
+const norm = (x) => ((x % 360) + 360) % 360;
+const daysJ2000 = (date) => date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+
+function ayanamsa(date) {
+  // Lahiri: 23°51′ at 2000, growing about 50.29″ a year
+  return 23.853 + (daysJ2000(date) / 365.25) * 0.013969;
+}
+
+export function sunLongitude(date) {
+  const d = daysJ2000(date);
+  const M = norm(357.5291092 + 0.98560028 * d) * rad;
+  const L0 = 280.46646 + 0.98564736 * d;
+  return norm(L0 + 1.914602 * Math.sin(M) + 0.019993 * Math.sin(2 * M));
+}
+
+export function moonLongitude(date) {
+  const d = daysJ2000(date);
+  const L = 218.3164477 + 13.17639648 * d;
+  const D = norm(297.8501921 + 12.19074912 * d) * rad;
+  const M = norm(357.5291092 + 0.98560028 * d) * rad;
+  const Mp = norm(134.9633964 + 13.06499295 * d) * rad;
+  const F = norm(93.272095 + 13.22935024 * d) * rad;
+  const s = Math.sin;
+  return norm(
+    L +
+      6.289 * s(Mp) + 1.274 * s(2 * D - Mp) + 0.658 * s(2 * D) + 0.214 * s(2 * Mp) - 0.186 * s(M) -
+      0.114 * s(2 * F) + 0.059 * s(2 * D - 2 * Mp) + 0.057 * s(2 * D - M - Mp) + 0.053 * s(2 * D + Mp) +
+      0.046 * s(2 * D - M) + 0.041 * s(Mp - M) - 0.035 * s(D) - 0.031 * s(Mp + M) - 0.015 * s(2 * F - 2 * D) +
+      0.011 * s(Mp - 4 * D),
+  );
+}
+
+const sidereal = (lon, date) => norm(lon - ayanamsa(date));
+export const nakshatraAt = (date) => Math.floor(sidereal(moonLongitude(date), date) / (360 / 27));
+export const rasiAt = (date) => Math.floor(sidereal(moonLongitude(date), date) / 30);
+export const tamilMonthAt = (date) => Math.floor(sidereal(sunLongitude(date), date) / 30);
+
+/**
+ * Works out star and rasi from a birthday (and time, if known). Without a birth place the time
+ * is taken as Indian time (IST), as is usual for Tamil horoscopes.
+ */
+export function fromBirth(born, birthTime) {
+  const { y, m, d } = parseDate(born);
+  if (!y || !m || !d) return null;
+  const [hh, mm] = /^\d{1,2}:\d{2}$/.test(birthTime || '') ? birthTime.split(':').map(Number) : [12, 0];
+  const at = new Date(Date.UTC(y, m - 1, d, hh, mm) - 5.5 * 3600e3);
+  // if the star changes within ±12 h (no time given) or ±1 h (time given), say it's uncertain
+  const span = birthTime ? 1 : 12;
+  const a = nakshatraAt(new Date(at - span * 3600e3));
+  const b = nakshatraAt(new Date(+at + span * 3600e3));
+  return { nakshatra: nakshatraAt(at), rasi: rasiAt(at), tamilMonth: tamilMonthAt(at), sure: a === b };
+}
+
+/** Tamil month of a birthday (solar, so no time is needed except on the change-over day). */
+export function birthTamilMonth(born) {
+  const { y, m, d } = parseDate(born);
+  if (!y || !m || !d) return null;
+  return tamilMonthAt(new Date(Date.UTC(y, m - 1, d, 6, 30)));
+}
+
+/**
+ * The next star birthday (janma nakshatra day): the day in the person's Tamil birth month when
+ * their star is in force at sunrise. Uses 6 am on this computer's clock as sunrise.
+ * Returns { date, days } or null.
+ */
+export function nextStarBirthday(nakshatra, tamilMonth, today = new Date()) {
+  if (nakshatra == null || tamilMonth == null || nakshatra === '' || tamilMonth === '') return null;
+  const star = +nakshatra;
+  const month = +tamilMonth;
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const gap = (x) => Math.min((nakshatraAt(x) - star + 27) % 27, (star - nakshatraAt(x) + 27) % 27);
+  let run = [];
+  // start a month back so a birth month already under way is seen whole
+  for (let i = -32; i < 420; i++) {
+    const day = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + i, 6, 0);
+    if (tamilMonthAt(day) === month) {
+      run.push(day);
+      continue;
+    }
+    if (!run.length) continue;
+    // the month is over: the day the star holds at sunrise, else the closest (earliest on a tie)
+    const pick = run.reduce((best, x) => (gap(x) < gap(best) ? x : best), run[0]);
+    const date = new Date(pick.getFullYear(), pick.getMonth(), pick.getDate());
+    if (date >= t0) return { date, days: Math.round((date - t0) / 86400000), sure: gap(pick) === 0 };
+    run = [];
+  }
+  return null;
+}
