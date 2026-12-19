@@ -3,6 +3,8 @@
 // person: { id, given, middle, family, birthName, nickname, nativeName, gender, born, birthPlace,
 //           living, died, deathPlace, livesIn, placesLived, phone, email, address,
 //           notes (private), callLatin, callTamil (what you call them), hasPhoto }
+// media:  { id, person, kind: photo | audio, mime, caption, date, added, w, h, secs }
+//          (the bytes are stored apart and fetched when shown: see media.js)
 // union:  { id, partners: [personId, personId?], status, since }   (a couple, or a single parent)
 // link:   { id, child, union, type }   type: birth | adopted | step | foster | guardian
 // Siblings are never stored: they are worked out from shared unions/parents.
@@ -14,13 +16,14 @@
 import { api } from './store.js';
 
 // Rows this side writes. The tree's 'meta' rows (name, family id) are managed by the backend.
-const TABLES = ['people', 'unions', 'links', 'photos'];
+const TABLES = ['people', 'unions', 'links', 'photos', 'media'];
 
 export const S = {
   people: {},
   unions: {},
   links: {},
   photos: {},
+  media: {},
 };
 
 /** The open tree: { id, name, uid, people, updated, newer: app version that wrote a newer format } */
@@ -98,6 +101,7 @@ export async function openTree(id) {
   S.unions = db.unions;
   S.links = db.links;
   S.photos = db.photos;
+  S.media = db.media || {};
   normalize();
   saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
   for (const t of TABLES) for (const [rid, v] of Object.entries(S[t])) saved[t][rid] = ser(t, v);
@@ -139,6 +143,7 @@ export function closeTree() {
   S.unions = {};
   S.links = {};
   S.photos = {};
+  S.media = {};
   saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
   removed = {};
   savedRemoved = '{}';
@@ -227,6 +232,7 @@ function snapshot() {
     unions: structuredClone(S.unions),
     links: structuredClone(S.links),
     photos: { ...S.photos },
+    media: structuredClone(S.media),
   };
 }
 function restore(s) {
@@ -234,6 +240,7 @@ function restore(s) {
   S.unions = s.unions;
   S.links = s.links;
   S.photos = s.photos;
+  S.media = s.media;
 }
 
 /**
@@ -446,6 +453,7 @@ export function newLink(child, union, type = 'birth') {
 export function removePerson(id) {
   delete S.people[id];
   delete S.photos[id];
+  for (const x of Object.values(S.media)) if (x.person === id) delete S.media[x.id];
   for (const l of Object.values(S.links)) if (l.child === id) delete S.links[l.id];
   for (const u of Object.values(S.unions)) {
     if (u.partners.includes(id)) u.partners = u.partners.filter((p) => p !== id);

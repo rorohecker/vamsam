@@ -45,6 +45,18 @@ of the app. If a file was made with a newer version, Vamsam opens it, keeps ever
 suggests updating so you can see them all. Vamsam checks for updates by itself
 (⋯ → **About & updates**).
 
+## Photos and voice recordings
+
+Open a person and use **Photos & recordings**: **Add photos** (pick several at once),
+**Add a voice file…** (MP3, M4A, WAV, WhatsApp voice notes) or **Record a voice note**.
+Click a photo to see it large, add a caption and year, or make it their profile photo.
+
+They stay on your computer and in full backups. The normal family file only carries each
+person's profile photo; to send albums and recordings too, use **Share with family → Share with
+photos & recordings…** (a bigger file: use Google Drive, email links or a USB stick).
+
+iPhone photos in HEIC format may need sharing as JPEG first (Photos → Share → Options → Most Compatible).
+
 ## Where your tree is kept
 
 Everything stays on your computer and saves as you go. Vamsam also keeps the 3 most recent full

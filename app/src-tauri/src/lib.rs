@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use store::{now_ms, open_db, Res, Store, TreeInfo, VersionInfo, TABLES};
+use store::{now_ms, open_db, Res, Store, TreeInfo, VersionInfo, MAX_MEDIA_BYTES, TABLES};
 use tauri::{Manager, State};
 
 struct Current {
@@ -59,6 +59,7 @@ fn open_tree(app: State<App>, id: String) -> Res<TreeInfo> {
     let info = app.store.info(&id)?;
     let conn = open_db(&app.store.tree_db(&id)).map_err(e)?;
     app.store.maybe_auto_version(&id, &conn)?;
+    let _ = Store::tidy_media(&conn);
     *app.cur.lock().map_err(e)? = Some(Current { id, conn });
     Ok(info)
 }
@@ -145,8 +146,52 @@ fn save_changes(app: State<App>, changes: Vec<Change>) -> Res<()> {
 /* ---------- files ---------- */
 
 #[tauri::command]
-fn export_tree(app: State<App>, path: String, share: bool, stamp: Option<String>) -> Res<()> {
-    with_cur!(app, c => Store::export(&c.conn, &PathBuf::from(path), share, stamp.as_deref()))
+fn export_tree(app: State<App>, path: String, share: bool, stamp: Option<String>, media: Option<bool>) -> Res<()> {
+    with_cur!(app, c => Store::export_with(&c.conn, &PathBuf::from(path), share, media.unwrap_or(false), stamp.as_deref()))
+}
+
+/* ---------- photos & recordings ---------- */
+
+/// Stores the bytes of a photo or recording (sent raw; id and type in headers).
+#[tauri::command]
+fn put_media(app: State<App>, request: tauri::ipc::Request) -> Res<()> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected file bytes".into());
+    };
+    if bytes.len() > MAX_MEDIA_BYTES {
+        return Err("That file is too big (over 60 MB).".into());
+    }
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let id = header("x-id").ok_or("missing id")?;
+    let mime = header("x-mime").unwrap_or_else(|| "application/octet-stream".into());
+    with_cur!(app, c => c.conn.execute(
+        "INSERT INTO media_data (id, mime, data) VALUES (?1, ?2, ?3)
+         ON CONFLICT(id) DO UPDATE SET mime = excluded.mime, data = excluded.data",
+        params![id, mime, bytes],
+    ).map(|_| ()).map_err(e))
+}
+
+/// The bytes of one photo or recording in the open tree.
+#[tauri::command]
+fn get_media(app: State<App>, id: String) -> Res<tauri::ipc::Response> {
+    with_cur!(app, c => {
+        let data: Vec<u8> = c.conn
+            .query_row("SELECT data FROM media_data WHERE id = ?1", [&id], |r| r.get(0))
+            .map_err(|_| "That photo or recording is missing.".to_string())?;
+        Ok(tauri::ipc::Response::new(data))
+    })
+}
+
+/// One photo or recording inside a family file (merge previews).
+#[tauri::command]
+fn get_file_media(path: String, id: String) -> Res<tauri::ipc::Response> {
+    Store::read_file_media(&PathBuf::from(path), &id).map(|(_, d)| tauri::ipc::Response::new(d))
+}
+
+/// Brings chosen photos/recordings from a family file into the open tree.
+#[tauri::command]
+fn copy_media(app: State<App>, path: String, ids: Vec<String>) -> Res<usize> {
+    with_cur!(app, c => Store::copy_media_from(&c.conn, &PathBuf::from(path), &ids))
 }
 
 /// All rows of a family file, for the merge review. Nothing is imported.
@@ -237,6 +282,10 @@ pub fn run() {
             export_tree,
             import_tree,
             read_family_file,
+            put_media,
+            get_media,
+            get_file_media,
+            copy_media,
             startup_file,
             list_versions,
             save_version,

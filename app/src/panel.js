@@ -8,6 +8,7 @@ import { relate } from './kinship.js';
 import { esc, INK, SEAL } from './tree.js';
 import { dateInputs, readDate, formatDate, ageOn } from './dates.js';
 import { openTamilKeyboard } from './tamilkb.js';
+import { mediaSection, bindMedia } from './media.js';
 import { knownField, labelOf, show as showValue } from './merge.js';
 import { NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday, rasiOfPada, rasisOfStar, padasByRasi } from './astro.js';
 
@@ -187,6 +188,8 @@ export function renderPanel(el, id, ctx) {
       ${p.living === false ? `<div class="wide">${dateInputs('died', p.died, 'Died', { idPrefix: 'f' })}</div>` + field(id, 'deathPlace', 'Place of death', { wide: true }) : ''}
     </div>
   </details>
+
+  ${mediaSection(id)}
 
   <details${p.birthName || p.nickname || p.placesLived ? ' open' : ''}>
     <summary>Other names &amp; places</summary>
@@ -413,6 +416,7 @@ function bind(el, id, ctx) {
     ctx.onChange(true);
   });
 
+  bindMedia(el, id, ctx);
   el.querySelectorAll('[data-tamilkb]').forEach((b) =>
     b.addEventListener('click', () => openTamilKeyboard(el.querySelector(`#${b.dataset.tamilkb}`))),
   );

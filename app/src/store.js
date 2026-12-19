@@ -5,13 +5,13 @@
 const T = window.__TAURI__;
 export const isDesktop = !!(T && T.core && T.core.invoke);
 
-const ROW_TABLES = ['people', 'unions', 'links', 'photos', 'meta'];
+const ROW_TABLES = ['people', 'unions', 'links', 'photos', 'meta', 'media'];
 const FILTERS = [{ name: 'Vamsam family file', extensions: ['vamsam'] }];
 const PRIVATE_FIELDS = ['notes', 'callLatin', 'callTamil'];
 
 /* ---------------- desktop ---------------- */
 
-const inv = (cmd, args) => T.core.invoke(cmd, args);
+const inv = (cmd, args, options) => T.core.invoke(cmd, args, options);
 
 const desktop = {
   listTrees: () => inv('list_trees'),
@@ -28,13 +28,18 @@ const desktop = {
     return out;
   },
   saveChanges: (changes) => (changes.length ? inv('save_changes', { changes }) : Promise.resolve()),
-  async exportTree(share, suggested, stamp = null) {
+  async exportTree(share, suggested, stamp = null, media = false) {
     let path = await T.dialog.save({ defaultPath: `${suggested}.vamsam`, filters: FILTERS });
     if (!path) return null;
     if (!path.toLowerCase().endsWith('.vamsam')) path += '.vamsam';
-    await inv('export_tree', { path, share, stamp: stamp && JSON.stringify(stamp) });
+    await inv('export_tree', { path, share, stamp: stamp && JSON.stringify(stamp), media });
     return path;
   },
+  /** Photos & recordings: bytes go straight to the tree file, not through JSON. */
+  putMedia: (id, mime, bytes) => inv('put_media', bytes, { headers: { 'x-id': id, 'x-mime': mime } }),
+  getMedia: (id) => inv('get_media', { id }),
+  getFileMedia: (path, id) => inv('get_file_media', { path, id }),
+  copyMedia: (path, ids) => inv('copy_media', { path, ids }),
   /** Every row of a family file, parsed, without importing it. */
   async readFile(path) {
     const raw = await inv('read_family_file', { path });
@@ -92,7 +97,9 @@ const info = (id, t) => ({
   updated: t.updated || 0,
 });
 
+const parsed = new WeakMap();
 async function webParse(file) {
+  if (parsed.has(file)) return parsed.get(file);
   let data;
   try {
     data = JSON.parse(await file.text());
@@ -100,8 +107,16 @@ async function webParse(file) {
     throw new Error('That file isn’t a Vamsam family file.');
   }
   if (!data?.rows?.people) throw new Error('That file isn’t a Vamsam family file.');
+  parsed.set(file, data);
   return data;
 }
+const dataUrlToBytes = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
+const bytesToDataUrl = (bytes, mime) =>
+  new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.readAsDataURL(new Blob([bytes], { type: mime }));
+  });
 
 const web = {
   async listTrees() {
@@ -156,14 +171,18 @@ const web = {
     const w = readAll();
     const t = w.trees[webCur];
     for (const c of changes) {
-      if (c.data == null) delete t.rows[c.table][c.id];
-      else t.rows[c.table][c.id] = c.table === 'photos' ? c.data : JSON.parse(c.data);
+      if (c.data == null) delete t.rows[c.table]?.[c.id];
+      else (t.rows[c.table] ||= {})[c.id] = c.table === 'photos' ? c.data : JSON.parse(c.data);
     }
     t.updated = now();
     writeAll(w);
   },
-  async exportTree(share, suggested, stamp = null) {
+  async exportTree(share, suggested, stamp = null, media = false) {
     const t = structuredClone(readAll().trees[webCur]);
+    if (share && !media) {
+      t.rows.media = {};
+      t.mediaData = {};
+    }
     const keep = ['format', 'removed'];
     if (share) {
       for (const p of Object.values(t.rows.people)) PRIVATE_FIELDS.forEach((f) => (delete p[f], p._ft && delete p._ft[f]));
@@ -171,7 +190,7 @@ const web = {
     }
     t.rows.meta = { ...(t.rows.meta || {}), info: { name: t.name, uid: t.uid } };
     if (stamp) t.rows.meta.shared = stamp;
-    const blob = new Blob([JSON.stringify({ vamsam: 2, name: t.name, uid: t.uid, rows: t.rows })], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ vamsam: 2, name: t.name, uid: t.uid, rows: t.rows, mediaData: t.mediaData || {} })], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${suggested}.vamsam`;
@@ -198,12 +217,39 @@ const web = {
     const data = await webParse(file);
     const w = readAll();
     const id = rid();
-    w.trees[id] = { name: data.name || 'Family tree', uid: data.uid || rid(), rows: { ...emptyRows(), ...data.rows }, versions: [], updated: now() };
+    w.trees[id] = { name: data.name || 'Family tree', uid: data.uid || rid(), rows: { ...emptyRows(), ...data.rows }, mediaData: data.mediaData || {}, versions: [], updated: now() };
     writeAll(w);
     return id;
   },
   async startupFile() {
     return null;
+  },
+  // in the browser preview, media lives in localStorage as data URLs (fine for small tests)
+  async putMedia(id, mime, bytes) {
+    const w = readAll();
+    const t = w.trees[webCur];
+    (t.mediaData ||= {})[id] = await bytesToDataUrl(bytes, mime);
+    writeAll(w);
+  },
+  async getMedia(id) {
+    const u = readAll().trees[webCur].mediaData?.[id];
+    if (!u) throw new Error('That photo or recording is missing.');
+    return (await dataUrlToBytes(u)).buffer;
+  },
+  async getFileMedia(file, id) {
+    const u = (await webParse(file)).mediaData?.[id];
+    if (!u) throw new Error('That photo or recording isn’t in the file.');
+    return (await dataUrlToBytes(u)).buffer;
+  },
+  async copyMedia(file, ids) {
+    const src = (await webParse(file)).mediaData || {};
+    const w = readAll();
+    const t = w.trees[webCur];
+    t.mediaData ||= {};
+    let n = 0;
+    for (const id of ids) if (src[id]) (t.mediaData[id] = src[id]), n++;
+    writeAll(w);
+    return n;
   },
   async listVersions() {
     return readAll().trees[webCur].versions.map(({ id, ts, kind, rows }) => ({ id, ts, kind, people: Object.keys(rows.people).length }));

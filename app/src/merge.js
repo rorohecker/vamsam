@@ -59,9 +59,20 @@ const LABELS = {
   partners: 'Partners',
   union: 'Parents',
   child: 'Child',
+  person: 'Person',
+  caption: 'Caption',
+  date: 'When',
+  kind: 'Kind',
+  mime: 'File type',
+  added: 'Added',
+  w: 'Width',
+  h: 'Height',
+  secs: 'Length',
+  size: 'Size',
+  recorded: 'Recorded in Vamsam',
 };
 // Shown through other lines (the photo line), never on their own.
-const HIDDEN = new Set(['hasPhoto']);
+const HIDDEN = new Set(['hasPhoto', 'mime', 'added', 'w', 'h', 'secs', 'size', 'recorded', 'kind']);
 
 const humanize = (k) => k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
 export const labelOf = (k) => LABELS[k] || humanize(k);
@@ -121,7 +132,8 @@ export function planMerge(theirs) {
     old: !fmt.format,
   };
   const items = [];
-  const T = { people: theirs.people || {}, unions: theirs.unions || {}, links: theirs.links || {}, photos: theirs.photos || {} };
+  const T = { people: theirs.people || {}, unions: theirs.unions || {}, links: theirs.links || {}, photos: theirs.photos || {}, media: theirs.media || {} };
+  const mediaTitle = (m, rows) => `${m.kind === 'audio' ? 'Recording' : 'Photo'} of ${nameIn(m.person, rows)}`;
 
   /* new people (with how they connect, worked out from their file) */
   const newPeople = new Set();
@@ -189,8 +201,24 @@ export function planMerge(theirs) {
     });
   }
 
-  /* changed details of people, couples and links you both have */
-  for (const table of ['people', 'unions', 'links']) {
+  /* photos and recordings (only in "with photos & recordings" files) */
+  for (const [id, m] of Object.entries(T.media)) {
+    if (S.media[id] || removed.media?.[id]) continue;
+    if (!S.people[m.person] && !newPeople.has(m.person)) continue; // nobody to attach it to
+    items.push({
+      group: 'media',
+      kind: 'add',
+      table: 'media',
+      id,
+      mediaKind: m.kind,
+      title: mediaTitle(m, T),
+      detail: [m.caption, m.date].filter(Boolean).join(' · ') || (m.kind === 'audio' ? 'Voice recording' : 'Photo'),
+      on: true,
+    });
+  }
+
+  /* changed details of people, couples, links and photos you both have */
+  for (const table of ['people', 'unions', 'links', 'media']) {
     for (const [id, mine] of Object.entries(S[table])) {
       const their = T[table][id];
       if (!their) continue;
@@ -210,7 +238,8 @@ export function planMerge(theirs) {
           kind: 'change',
           table,
           id,
-          title: table === 'people' ? fullName(mine) : table === 'unions' ? unionName(id) : `${nameIn(mine.child)} · parents`,
+          title:
+            table === 'people' ? fullName(mine) : table === 'unions' ? unionName(id) : table === 'media' ? mediaTitle(mine) : `${nameIn(mine.child)} · parents`,
           fields,
           on: true,
         });
@@ -236,12 +265,20 @@ export function planMerge(theirs) {
   }
 
   /* things their copy removed that you still have */
-  for (const table of ['people', 'unions', 'links']) {
+  for (const table of ['people', 'unions', 'links', 'media']) {
     for (const [id, when] of Object.entries(theirRemoved[table] || {})) {
       const mine = S[table][id];
       if (!mine || T[table][id]) continue;
+      // a plain family file has no media at all; only a media file that dropped one counts
+      if (table === 'media' && !Object.keys(T.media).length) continue;
       const title =
-        table === 'people' ? fullName(mine) : table === 'unions' ? unionName(id) : `${nameIn(mine.child)} as child of ${unionName(mine.union)}`;
+        table === 'people'
+          ? fullName(mine)
+          : table === 'unions'
+            ? unionName(id)
+            : table === 'media'
+              ? mediaTitle(mine)
+              : `${nameIn(mine.child)} as child of ${unionName(mine.union)}`;
       items.push({
         group: 'theyRemoved',
         kind: 'remove',
@@ -253,7 +290,9 @@ export function planMerge(theirs) {
             ? 'Removed from their copy.'
             : table === 'unions'
               ? 'This couple was removed from their copy.'
-              : 'This parent link was removed from their copy.',
+              : table === 'media'
+                ? 'Removed from their copy.'
+                : 'This parent link was removed from their copy.',
         // only suggest removing it if you haven't changed it since they removed it
         on: maxStamp(mine) < +when,
       });
@@ -265,6 +304,7 @@ export function planMerge(theirs) {
     rels: items.filter((i) => i.group === 'rels').length,
     changed: items.filter((i) => i.group === 'changed').length,
     theyRemoved: items.filter((i) => i.group === 'theyRemoved').length,
+    media: items.filter((i) => i.group === 'media').length,
     youRemoved: items.filter((i) => i.group === 'youRemoved').length,
   };
   return { source, items, counts, theirs: T, newPeople };
@@ -359,5 +399,8 @@ export function applyMerge(plan) {
   }
   for (const l of Object.values(S.links)) if (!S.people[l.child] || !S.unions[l.union]) delete S.links[l.id];
   pruneUnions();
+  for (const m of Object.values(S.media)) if (!S.people[m.person]) delete S.media[m.id];
+  // photos/recordings whose bytes must be copied from the file
+  done.mediaIds = on.filter((i) => i.table === 'media' && i.kind === 'add' && S.media[i.id]).map((i) => i.id);
   return done;
 }

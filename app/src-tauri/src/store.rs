@@ -16,7 +16,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const TABLES: [&str; 5] = ["people", "unions", "links", "photos", "meta"];
+pub const TABLES: [&str; 6] = ["people", "unions", "links", "photos", "meta", "media"];
+/// Photos and recordings: the bytes, kept apart from their details (table `media`) and loaded only when shown.
+pub const MEDIA_DATA: &str = "media_data";
+/// Largest single photo or recording accepted.
+pub const MAX_MEDIA_BYTES: usize = 60 * 1024 * 1024;
 pub const MAX_VERSIONS: usize = 3;
 /// Fields that never leave this computer in a shared family file.
 const PRIVATE_FIELDS: [&str; 3] = ["notes", "callLatin", "callTamil"];
@@ -49,6 +53,9 @@ pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
             "CREATE TABLE IF NOT EXISTS {t} (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL);"
         ))?;
     }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS media_data (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL);",
+    )?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS changelog (
             seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, tbl TEXT NOT NULL,
@@ -227,6 +234,11 @@ impl Store {
     /// Writes a family file. `share` strips private notes, personal terms and history.
     /// `stamp` (JSON: who made the file, when, with which app version) is stored as meta 'shared'.
     pub fn export(conn: &Connection, dest: &Path, share: bool, stamp: Option<&str>) -> Res<()> {
+        Self::export_with(conn, dest, share, false, stamp)
+    }
+
+    /// `with_media`: a share copy that keeps photos and recordings (the bigger "photos & recordings" file).
+    pub fn export_with(conn: &Connection, dest: &Path, share: bool, with_media: bool, stamp: Option<&str>) -> Res<()> {
         vacuum_into(conn, dest)?;
         let out = Connection::open(dest).map_err(e)?;
         if let Some(st) = stamp {
@@ -263,6 +275,11 @@ impl Store {
                 out.execute("UPDATE people SET data = ?1 WHERE id = ?2", params![v.to_string(), id]).map_err(e)?;
             }
             out.execute("DELETE FROM changelog", []).map_err(e)?;
+            if !with_media {
+                // the everyday family file stays small: albums and recordings travel separately
+                out.execute("DELETE FROM media", []).map_err(e)?;
+                out.execute("DELETE FROM media_data", []).map_err(e)?;
+            }
             // keep what merging needs: the family id, the file format and who was removed
             out.execute("DELETE FROM meta WHERE id NOT IN ('info', 'format', 'removed', 'shared')", []).map_err(e)?;
             // rewrite the file so deleted text can't be recovered from free pages
@@ -298,6 +315,41 @@ impl Store {
             out.insert(t.to_string(), rows);
         }
         Ok(out)
+    }
+
+    /// One photo or recording from a family file (for previews in the merge review).
+    pub fn read_file_media(src: &Path, id: &str) -> Res<(String, Vec<u8>)> {
+        let conn = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(e)?;
+        conn.query_row("SELECT mime, data FROM media_data WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|_| "That photo or recording isn’t in the file.".to_string())
+    }
+
+    /// Copies the bytes of chosen photos/recordings from a family file into an open tree.
+    pub fn copy_media_from(conn: &Connection, src: &Path, ids: &[String]) -> Res<usize> {
+        let other = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(e)?;
+        let mut n = 0;
+        for id in ids {
+            let row: Option<(String, Vec<u8>)> = other
+                .query_row("SELECT mime, data FROM media_data WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()
+                .unwrap_or(None);
+            if let Some((mime, data)) = row {
+                conn.execute(
+                    "INSERT INTO media_data (id, mime, data) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(id) DO UPDATE SET mime = excluded.mime, data = excluded.data",
+                    params![id, mime, data],
+                )
+                .map_err(e)?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
+    /// Bytes no longer listed in `media` (removed, and past any undo) are deleted when a tree opens.
+    pub fn tidy_media(conn: &Connection) -> Res<()> {
+        conn.execute("DELETE FROM media_data WHERE id NOT IN (SELECT id FROM media)", []).map_err(e)?;
+        Ok(())
     }
 
     /// Imports a family file as a new tree. Keeps its family-tree uid (for future merging).
@@ -491,6 +543,33 @@ mod tests {
         assert!(p.contains("futureField") && !p.contains("secret"));
         assert!(!p.contains("notes") && p.contains(r#""given":6"#), "private edit times must not be shared: {p}");
         assert!(Store::read_file(&root.join("nope.vamsam")).is_err());
+    }
+
+    #[test]
+    fn media_stays_out_of_family_files_unless_asked() {
+        let root = tmp_root("media");
+        let s = Store::new(root.clone()).unwrap();
+        let id = s.create_tree("Kin").unwrap();
+        let c = open_db(&s.tree_db(&id)).unwrap();
+        put(&c, "media", "m1", r#"{"id":"m1","person":"p1","kind":"photo"}"#);
+        c.execute("INSERT INTO media_data (id, mime, data) VALUES ('m1', 'image/jpeg', x'ffd8ff')", []).unwrap();
+        c.execute("INSERT INTO media_data (id, mime, data) VALUES ('orphan', 'image/jpeg', x'00')", []).unwrap();
+        let plain = root.join("plain.vamsam");
+        Store::export(&c, &plain, true, None).unwrap();
+        let rows = Store::read_file(&plain).unwrap();
+        assert!(rows["media"].is_empty());
+        assert!(Store::read_file_media(&plain, "m1").is_err());
+        let rich = root.join("rich.vamsam");
+        Store::export_with(&c, &rich, true, true, None).unwrap();
+        assert_eq!(Store::read_file(&rich).unwrap()["media"].len(), 1);
+        assert_eq!(Store::read_file_media(&rich, "m1").unwrap().1, vec![0xff, 0xd8, 0xff]);
+        // copying into another tree, and tidying bytes nobody lists
+        let id2 = s.create_tree("Other").unwrap();
+        let c2 = open_db(&s.tree_db(&id2)).unwrap();
+        assert_eq!(Store::copy_media_from(&c2, &rich, &["m1".into(), "nope".into()]).unwrap(), 1);
+        Store::tidy_media(&c).unwrap();
+        let left: i64 = c.query_row("SELECT COUNT(*) FROM media_data", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 1);
     }
 
     #[test]

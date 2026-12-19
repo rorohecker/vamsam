@@ -15,6 +15,7 @@ import { dateInputs, readDate, daysUntil, ageOn, dayMonth } from './dates.js';
 import { personStatus, starBirthday, starNames } from './panel.js';
 import { NAKSHATRAS } from './astro.js';
 import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './tamilkb.js';
+import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
 
 const $ = (s) => document.querySelector(s);
 const ui = { selected: null, view: 'everyone', pos: new Map() };
@@ -144,6 +145,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
     },
     onWhoAmI: () => openWhoAmI(),
     confirm: confirmBox,
+    toast,
   });
   // the Tamil keyboard stays with its box while the same person is shown, else it closes
   if (kbFor) {
@@ -251,7 +253,7 @@ async function importFile(path) {
     const choice = await chooseForFile(rows, match);
     if (choice === 'merge') {
       if (tree.id !== match.id) await show(match.id, { ask: false });
-      return reviewMerge(rows);
+      return reviewMerge(rows, path);
     }
     if (choice !== 'copy') return;
   }
@@ -314,7 +316,7 @@ async function pickAndMerge() {
         if (!ok) return;
       }
     }
-    await reviewMerge(rows);
+    await reviewMerge(rows, file);
   });
 }
 
@@ -323,12 +325,13 @@ async function pickAndMerge() {
 const GROUPS = [
   ['new', 'New people', 'In their copy but not in yours.'],
   ['rels', 'New family links', 'Couples and parents they added between people you both have.'],
+  ['media', 'New photos & recordings', 'From their albums. Tick the ones you want.'],
   ['changed', 'Changed details', 'Choose which version to keep for each detail.'],
   ['theyRemoved', 'Removed in their copy', 'Ticked items will be removed from your tree too.'],
   ['youRemoved', 'You removed these earlier', 'Their copy still has them. Tick to bring them back.'],
 ];
 
-async function reviewMerge(rows) {
+async function reviewMerge(rows, source) {
   await flush();
   const plan = planMerge(rows);
   if (!plan.items.length) {
@@ -370,6 +373,11 @@ async function reviewMerge(rows) {
       return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
         <span class="m-text"><b>${esc(it.title)}</b><span>New profile photo</span></span>
         <span class="m-photos">${thumb(it.mine, 'Yours')}<span aria-hidden="true">→</span>${thumb(it.theirs, 'Theirs')}</span></label></li>`;
+    if (it.table === 'media' && it.kind === 'add')
+      return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
+        ${it.mediaKind === 'photo' ? `<img class="m-thumb sq" data-file-media="${esc(it.id)}" alt="">` : '<span class="m-thumb none rec">▶</span>'}
+        <span class="m-text"><b>${esc(it.title)}</b><span>${esc(it.detail || '')}</span></span>
+        ${it.mediaKind === 'audio' ? `<button type="button" class="text-btn" data-listen="${esc(it.id)}">Listen</button>` : ''}</label></li>`;
     return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
       ${it.kind === 'add' && it.table === 'people' ? thumb(it.photo, '') : ''}
       <span class="m-text"><b>${esc(it.title)}</b>${it.years ? `<span>${esc(it.years)}</span>` : ''}<span>${esc(it.detail || '')}</span></span></label></li>`;
@@ -379,6 +387,7 @@ async function reviewMerge(rows) {
     const c = plan.counts;
     const summary = [
       c.new && plural(c.new, 'new person', 'new people'),
+      c.media && plural(c.media, 'photo or recording', 'photos & recordings'),
       c.rels && plural(c.rels, 'new link'),
       c.changed && plural(c.changed, 'change'),
       c.theyRemoved && plural(c.theyRemoved, 'removal'),
@@ -405,6 +414,14 @@ async function reviewMerge(rows) {
         </div>
       </form>`;
     refreshCount();
+    // previews come from the file itself
+    d.querySelectorAll('[data-file-media]').forEach(async (img) => {
+      try {
+        img.src = URL.createObjectURL(new Blob([await api.getFileMedia(source, img.dataset.fileMedia)]));
+      } catch {
+        /* no preview */
+      }
+    });
   };
   const refreshCount = () => {
     const n = count();
@@ -419,7 +436,14 @@ async function reviewMerge(rows) {
     if (t.dataset.j !== undefined) plan.items[+t.dataset.i].fields[+t.dataset.j].pick = t.value;
     refreshCount();
   };
-  d.onclick = (e) => {
+  d.onclick = async (e) => {
+    const listen = e.target.closest('[data-listen]');
+    if (listen) {
+      e.preventDefault();
+      const a = new Audio(URL.createObjectURL(new Blob([await api.getFileMedia(source, listen.dataset.listen)], { type: plan.theirs.media[listen.dataset.listen]?.mime })));
+      a.play().catch(() => toast('Couldn’t play that recording here', true));
+      return;
+    }
     const all = e.target.closest('[data-all]')?.dataset.all;
     if (!all) return;
     for (const it of plan.items) {
@@ -437,6 +461,7 @@ async function reviewMerge(rows) {
     await flush();
     await api.saveVersion('before-merge'); // a whole-tree copy to go back to
     const done = mutate(() => applyMerge(plan));
+    if (done.mediaIds?.length) await api.copyMedia(source, done.mediaIds); // the photos/recordings themselves
     await flush();
     renderAll();
     fitSoon();
@@ -858,14 +883,26 @@ async function exportBackup() {
 
 function openShare() {
   const d = $('#share-dialog');
+  const items = Object.values(S.media);
+  const nPhotos = items.filter((x) => x.kind === 'photo').length;
+  const nAudio = items.filter((x) => x.kind === 'audio').length;
+  const what = [nPhotos && plural(nPhotos, 'photo'), nAudio && plural(nAudio, 'recording')].filter(Boolean).join(' and ');
   d.innerHTML = `
     <form method="dialog">
       <h2 id="share-title">Share with family</h2>
       <p class="hint">Makes a family file you can send by email, WhatsApp or a USB stick. Relatives open it with Vamsam.</p>
       <div class="share-cols">
         <div><h4>Included</h4><ul><li>Names, dates and places</li><li>Family links</li><li>Contact info</li><li>Each person’s profile photo</li><li>Your name, so they know who sent it</li></ul></div>
-        <div><h4>Left out</h4><ul><li>Your private notes</li><li>What <em>you</em> call people</li><li>Your settings on this computer</li><li>Undo and version history</li></ul></div>
+        <div><h4>Left out</h4><ul><li>Your private notes</li><li>What <em>you</em> call people</li><li>Your settings on this computer</li><li>Undo and version history</li><li>Photo albums and recordings</li></ul></div>
       </div>
+      ${
+        items.length
+          ? `<div class="share-media">
+              <div><b>Photos &amp; recordings</b><span>${esc(what)} · about ${esc(formatBytes(totalMediaBytes()))}. Too big for WhatsApp? Use Google Drive, email links or a USB stick.</span></div>
+              <button class="btn" value="media">Share with photos &amp; recordings…</button>
+            </div>`
+          : ''
+      }
       <p class="fine">When they send their copy back, open it in Vamsam and you can review their changes before anything is merged. It works even if you have different versions of Vamsam.</p>
       <div class="actions">
         <button class="btn" value="cancel">Cancel</button>
@@ -877,11 +914,12 @@ function openShare() {
   d.addEventListener(
     'close',
     async () => {
-      if (d.returnValue !== 'ok') return;
+      if (d.returnValue !== 'ok' && d.returnValue !== 'media') return;
+      const media = d.returnValue === 'media';
       await safely(async () => {
         await flush();
-        const path = await api.exportTree(true, `${tree.name} - for family`, stamp());
-        if (path) toast('Family file saved. Send it to anyone with Vamsam.');
+        const path = await api.exportTree(true, `${tree.name} - ${media ? 'with photos' : 'for family'}`, stamp(), media);
+        if (path) toast(media ? 'Family file with photos & recordings saved.' : 'Family file saved. Send it to anyone with Vamsam.');
       });
     },
     { once: true },

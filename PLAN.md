@@ -89,4 +89,13 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Born on a cusp: second star and second rasi; "work out" fills them in when a change is near; both star birthdays shown
 - Name in Tamil moved into Details and shown under the name; on-screen Tamil keyboard (consonant + vowel join) with Paste
 
+## Done in 0.6.0
+
+- Photos & recordings per person: add many photos (resized to 2000 px), viewer with caption/date,
+  arrows, "use as profile photo", remove; voice files (mp3, m4a, wav, opus…) and in-app recording
+- Stored as `media` rows (details: merge/undo like everything else) + `media_data` blobs fetched on demand;
+  unused blobs are tidied when a tree opens
+- Everyday family files leave them out; "Share with photos & recordings" makes the bigger file;
+  merge review lists new photos/recordings with previews, caption changes and removals
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.
