@@ -83,4 +83,10 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Middle names (welcome, add, panel, search, merge); name heading updates while typing
 - Tamil toggle redrawn as a proper on/off switch
 
+## Done in 0.5.2
+
+- Stars: pada (quarter), which sets the rasi; split stars explained (e.g. Karthigai spans Mesham and Rishabam)
+- Born on a cusp: second star and second rasi; "work out" fills them in when a change is near; both star birthdays shown
+- Name in Tamil moved into Details and shown under the name; on-screen Tamil keyboard (consonant + vowel join) with Paste
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

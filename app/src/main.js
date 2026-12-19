@@ -12,8 +12,9 @@ import { relate } from './kinship.js';
 import { openAdd } from './add.js';
 import { loadSample } from './sample.js';
 import { dateInputs, readDate, daysUntil, ageOn, dayMonth } from './dates.js';
-import { personStatus, starBirthday } from './panel.js';
+import { personStatus, starBirthday, starNames } from './panel.js';
 import { NAKSHATRAS } from './astro.js';
+import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './tamilkb.js';
 
 const $ = (s) => document.querySelector(s);
 const ui = { selected: null, view: 'everyone', pos: new Map() };
@@ -121,7 +122,11 @@ function renderTree() {
   return sides;
 }
 
+let panelFor = null;
 function renderPanelNow(sides = computeSides(selfId())) {
+  const kbFor = tamilKeyboardTarget()?.id;
+  const samePerson = panelFor === ui.selected;
+  panelFor = ui.selected;
   renderPanel($('#panel'), ui.selected, {
     selfId: selfId(),
     showTamil: L.showTamil !== false,
@@ -140,6 +145,11 @@ function renderPanelNow(sides = computeSides(selfId())) {
     onWhoAmI: () => openWhoAmI(),
     confirm: confirmBox,
   });
+  // the Tamil keyboard stays with its box while the same person is shown, else it closes
+  if (kbFor) {
+    const box = samePerson && document.getElementById(kbFor);
+    box ? openTamilKeyboard(box) : closeTamilKeyboard();
+  }
 }
 
 function renderFinder() {
@@ -677,7 +687,7 @@ function upcoming(ahead = 60) {
   for (const p of Object.values(S.people)) {
     const n = starBirthday(p);
     if (n && n.days <= ahead)
-      out.push({ kind: 'star', ids: [p.id], days: n.days, date: dayMonth(`--${String(n.date.getMonth() + 1).padStart(2, '0')}-${String(n.date.getDate()).padStart(2, '0')}`), star: NAKSHATRAS[+p.nakshatra][0] });
+      out.push({ kind: 'star', ids: [p.id], days: n.days, date: dayMonth(`--${String(n.date.getMonth() + 1).padStart(2, '0')}-${String(n.date.getDate()).padStart(2, '0')}`), star: starNames(p) });
   }
   for (const u of Object.values(S.unions)) {
     if (u.partners.length !== 2 || !['married', 'partnered'].includes(u.status || 'married')) continue;

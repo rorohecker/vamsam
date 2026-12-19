@@ -354,3 +354,37 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
 .newer-fields dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0 0; font: 500 13px var(--mincho); }
 .newer-fields dt { color: var(--muted); font: 400 12px var(--gothic); }
 .newer-fields dd { margin: 0; overflow-wrap: anywhere; }
+
+.check.cusp { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; font: 500 13px var(--gothic); cursor: pointer; }
+.cusp-fields { margin: 6px 0 4px; padding: 8px 10px; border-left: 2px solid var(--line); }
+.star-next .muted { font: 400 12px var(--gothic); }
+select:disabled { opacity: .5; }
+
+/* ---------- Tamil name + keyboard ---------- */
+.ta-name { margin: 2px 0 0; font: 500 16px var(--tamil); color: var(--seal); }
+.with-kb { display: flex; gap: 8px; align-items: flex-end; }
+.with-kb input { flex: 1; min-width: 0; font-family: var(--mincho), var(--tamil); }
+.kb-btn { flex: none; height: 32px; padding: 0 10px; border: 1px solid var(--line); background: var(--paper); border-radius: 2px; cursor: pointer; font: 500 12px var(--gothic); color: var(--ink-2); white-space: nowrap; }
+.kb-btn span { font: 600 14px var(--tamil); color: var(--seal); margin-right: 2px; }
+.kb-btn:hover { border-color: var(--ink); }
+.tamil-help { margin: -4px 0 0 !important; font: 400 11px/1.4 var(--gothic) !important; color: var(--muted); }
+.tamil-kb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: var(--paper-2); border-top: 1px solid var(--ink); box-shadow: 0 -6px 24px rgb(30 27 23 / .18); padding: 10px 16px 14px; }
+.tk-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.tk-title { font: 700 15px var(--mincho); }
+.tk-tip { font: 400 12px var(--gothic); color: var(--muted); }
+.tk-tip b { font: 600 14px var(--tamil); color: var(--ink); }
+.tk-preview { margin-left: auto; font: 600 18px var(--tamil); color: var(--seal); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-preview.is-note { font: 400 12px var(--gothic); color: var(--seal); white-space: normal; max-width: 50%; }
+.tk-row { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+.tk { min-width: 48px; height: 46px; padding: 0 6px; border: 1px solid var(--line); background: var(--paper); border-radius: 3px; cursor: pointer; font: 500 20px var(--tamil); color: var(--ink); }
+.tk:hover { border-color: var(--ink); background: #fff8ea; }
+.tk:active { background: var(--line); }
+.tk.vowel { color: var(--seal); }
+.tk.grantha { color: var(--ink-2); font-size: 18px; }
+.tk.pulli { background: #ece5d6; }
+.tk.wide { min-width: 96px; font: 500 14px var(--gothic); }
+.tk.space { flex: 0 1 320px; font: 400 13px var(--gothic); color: var(--muted); }
+.tk.done { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+/* leave room so the panel's box stays visible above the keyboard */
+body.has-tamil-kb .panel { padding-bottom: 300px; }
+@media (max-width: 1080px) { .tk { min-width: 40px; height: 42px; font-size: 18px; } .tk.wide { min-width: 78px; } }

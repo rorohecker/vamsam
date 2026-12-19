@@ -218,6 +218,7 @@ pub fn run() {
             {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
+                app.handle().plugin(tauri_plugin_clipboard_manager::init())?;
             }
             let root = app.path().app_data_dir()?;
             let store = Store::new(root)?;

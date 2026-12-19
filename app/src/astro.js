@@ -82,6 +82,27 @@ export function moonLongitude(date) {
 
 const sidereal = (lon, date) => norm(lon - ayanamsa(date));
 export const nakshatraAt = (date) => Math.floor(sidereal(moonLongitude(date), date) / (360 / 27));
+/** Pada (quarter, 1–4) of the star the moon is in. */
+export const padaAt = (date) => (Math.floor(sidereal(moonLongitude(date), date) / (360 / 108)) % 4) + 1;
+
+/** The rasi a star's pada falls in. 9 padas make one rasi. */
+export const rasiOfPada = (star, pada) => Math.floor((+star * 4 + (+pada - 1)) / 9);
+/** The rasis a star touches: one, or two for a split star (e.g. Karthigai: Mesham and Rishabam). */
+export function rasisOfStar(star) {
+  const a = rasiOfPada(star, 1);
+  const b = rasiOfPada(star, 4);
+  return a === b ? [a] : [a, b];
+}
+/** For a split star, the padas in each rasi: e.g. Karthigai → [[1], [2, 3, 4]]. */
+export function padasByRasi(star) {
+  const out = new Map();
+  for (let k = 1; k <= 4; k++) {
+    const r = rasiOfPada(star, k);
+    out.set(r, [...(out.get(r) || []), k]);
+  }
+  return out;
+}
+
 export const rasiAt = (date) => Math.floor(sidereal(moonLongitude(date), date) / 30);
 export const tamilMonthAt = (date) => Math.floor(sidereal(sunLongitude(date), date) / 30);
 
@@ -96,9 +117,22 @@ export function fromBirth(born, birthTime) {
   const at = new Date(Date.UTC(y, m - 1, d, hh, mm) - 5.5 * 3600e3);
   // if the star changes within ±12 h (no time given) or ±1 h (time given), say it's uncertain
   const span = birthTime ? 1 : 12;
-  const a = nakshatraAt(new Date(at - span * 3600e3));
-  const b = nakshatraAt(new Date(+at + span * 3600e3));
-  return { nakshatra: nakshatraAt(at), rasi: rasiAt(at), tamilMonth: tamilMonthAt(at), sure: a === b };
+  const before = new Date(at - span * 3600e3);
+  const after = new Date(+at + span * 3600e3);
+  const star = nakshatraAt(at);
+  const rasi = rasiAt(at);
+  // near a change, the other value is the one on the far side of it (a cusp birth)
+  const otherStar = [nakshatraAt(before), nakshatraAt(after)].find((x) => x !== star);
+  const otherRasi = [rasiAt(before), rasiAt(after)].find((x) => x !== rasi);
+  return {
+    nakshatra: star,
+    pada: padaAt(at),
+    rasi,
+    tamilMonth: tamilMonthAt(at),
+    sure: otherStar === undefined,
+    nakshatra2: otherStar,
+    rasi2: otherRasi,
+  };
 }
 
 /** Tamil month of a birthday (solar, so no time is needed except on the change-over day). */

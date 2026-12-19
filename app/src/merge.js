@@ -37,7 +37,11 @@ const LABELS = {
   callTamil: 'What you call them (Tamil)',
   birthTime: 'Time of birth',
   nakshatra: 'Star',
+  pada: 'Pada',
   rasi: 'Rasi',
+  cusp: 'Born on a cusp',
+  nakshatra2: 'Second star',
+  rasi2: 'Second rasi',
   tamilMonth: 'Tamil birth month',
   astroUnsure: 'Star needs checking',
   occupation: 'Work',
@@ -71,8 +75,8 @@ export function show(key, v, rows) {
   if (key === 'born' || key === 'died' || key === 'since') return formatDate(v) || String(v);
   if (key === 'living') return v === false ? 'Deceased' : 'Living';
   if (key === 'astroUnsure') return v ? 'Yes' : 'No';
-  if (key === 'nakshatra') return NAKSHATRAS[+v]?.[0] || String(v);
-  if (key === 'rasi') return RASIS[+v]?.[0] || String(v);
+  if (key === 'nakshatra' || key === 'nakshatra2') return NAKSHATRAS[+v]?.[0] || String(v);
+  if (key === 'rasi' || key === 'rasi2') return RASIS[+v]?.[0] || String(v);
   if (key === 'tamilMonth') return TAMIL_MONTHS[+v]?.[0] || String(v);
   if (key === 'partners' && Array.isArray(v)) return v.map((id) => nameIn(id, rows)).join(' & ');
   if (key === 'child') return nameIn(v, rows);
