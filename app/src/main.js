@@ -1,8 +1,9 @@
 import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, ancestorsOf, descendantsOf,
-  partnersOf, newPerson,
+  partnersOf, newPerson, setAppVersion,
 } from './model.js';
+import { planMerge, applyMerge, show as showValue } from './merge.js';
 import { api, isDesktop } from './store.js';
 import { computeLayout } from './layout.js';
 import { drawTree, makeViewport, esc } from './tree.js';
@@ -17,6 +18,7 @@ import { NAKSHATRAS } from './astro.js';
 const $ = (s) => document.querySelector(s);
 const ui = { selected: null, view: 'everyone', pos: new Map() };
 const T = window.__TAURI__;
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 const svg = $('#tree');
 const world = $('#world');
@@ -215,24 +217,222 @@ async function show(id, { ask = true } = {}) {
   ui.view = 'everyone';
   renderAll();
   fitSoon();
-  if (ask && !selfId() && Object.keys(S.people).length && !(L.skipWhoAmI || {})[id]) openWhoAmI(true);
+  if (tree.newer) newerNotice(tree.newer);
+  else if (ask && !selfId() && Object.keys(S.people).length && !(L.skipWhoAmI || {})[id]) openWhoAmI(true);
 }
 
+/** A file written by a newer Vamsam still opens; say so, and offer the update. */
+function newerNotice(v) {
+  toast(`Saved by Vamsam ${v}, newer than yours. Nothing will be lost, but update to see every detail.`, false, {
+    label: 'Update',
+    run: openAbout,
+  });
+}
+
+/**
+ * Opening a family file. If it's a copy of a tree you already have (someone sent it back with
+ * their changes), offer to review and merge it instead of keeping two copies.
+ */
 async function importFile(path) {
-  const before = await api.listTrees();
-  const id = await api.importPath(path);
-  const info = (await api.listTrees()).find((t) => t.id === id);
-  if (info && before.some((t) => t.uid && t.uid === info.uid)) {
-    // Same family tree as one we already have. Merging comes later; keep them apart for now.
-    await api.renameTree(id, `${info.name} (from file, ${new Date().toLocaleDateString()})`);
+  const rows = await api.readFile(path);
+  const uid = rows.meta?.info?.uid;
+  const match = uid && (await api.listTrees()).find((t) => t.uid === uid);
+  if (match) {
+    const choice = await chooseForFile(rows, match);
+    if (choice === 'merge') {
+      if (tree.id !== match.id) await show(match.id, { ask: false });
+      return reviewMerge(rows);
+    }
+    if (choice !== 'copy') return;
   }
+  const id = await api.importPath(path);
+  if (match) await api.renameTree(id, `${match.name} (from file, ${new Date().toLocaleDateString()})`);
   await show(id);
-  toast(`Opened “${tree.name}” · ${plural(Object.keys(S.people).length, 'person', 'people')}`);
+  if (!tree.newer) toast(`Opened “${tree.name}” · ${plural(Object.keys(S.people).length, 'person', 'people')}`);
+}
+
+function fileFrom(rows) {
+  const s = rows.meta?.shared || {};
+  const by = s.by ? `${s.by}’s` : 'This';
+  const at = s.at ? ` from ${new Date(s.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : '';
+  return { by, at, people: Object.keys(rows.people || {}).length };
+}
+
+function chooseForFile(rows, match) {
+  const d = $('#file-dialog');
+  const f = fileFrom(rows);
+  d.innerHTML = `
+    <form method="dialog">
+      <h2 id="file-title">${esc(f.by)} copy of “${esc(match.name)}”</h2>
+      <p>${esc(f.by === 'This' ? 'This file' : `${f.by.replace(/’s$/, '')}’s file`)}${esc(f.at)} is a copy of a family tree you already have, with ${plural(f.people, 'person', 'people')}.</p>
+      <div class="choice-list">
+        <button class="choice" value="merge"><b>Review their changes</b><span>See what’s new or different, then choose what to bring into your tree. Recommended.</span></button>
+        <button class="choice" value="copy"><b>Open as a separate tree</b><span>Keep their copy apart from yours, without merging.</span></button>
+      </div>
+      <div class="actions"><button class="btn" value="cancel">Cancel</button></div>
+    </form>`;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((res) => d.addEventListener('close', () => res(d.returnValue), { once: true }));
 }
 
 async function pickAndImport() {
   const file = await api.pickFile();
   if (file) await safely(() => importFile(file));
+}
+
+/** Menu: merge a file into the open tree, even one that started as a different tree. */
+async function pickAndMerge() {
+  if (!tree.id) return pickAndImport();
+  const file = await api.pickFile();
+  if (!file) return;
+  await safely(async () => {
+    const rows = await api.readFile(file);
+    const uid = rows.meta?.info?.uid;
+    if (uid !== tree.uid) {
+      const other = (await api.listTrees()).find((t) => t.uid === uid);
+      if (other && other.id !== tree.id) {
+        const ok = await confirmBox(`That file is a copy of “${other.name}”, not “${tree.name}”. Switch to “${other.name}” and review it there?`, 'Switch and review', false);
+        if (!ok) return;
+        await show(other.id, { ask: false });
+      } else {
+        const ok = await confirmBox(
+          `That file started as a different family tree (“${rows.meta?.info?.name || 'Family tree'}”). Its people can’t be matched with yours, so everyone in it will show as new. Merge anyway?`,
+          'Review it',
+          false,
+        );
+        if (!ok) return;
+      }
+    }
+    await reviewMerge(rows);
+  });
+}
+
+/* ---------------- merge review ---------------- */
+
+const GROUPS = [
+  ['new', 'New people', 'In their copy but not in yours.'],
+  ['rels', 'New family links', 'Couples and parents they added between people you both have.'],
+  ['changed', 'Changed details', 'Choose which version to keep for each detail.'],
+  ['theyRemoved', 'Removed in their copy', 'Ticked items will be removed from your tree too.'],
+  ['youRemoved', 'You removed these earlier', 'Their copy still has them. Tick to bring them back.'],
+];
+
+async function reviewMerge(rows) {
+  await flush();
+  const plan = planMerge(rows);
+  if (!plan.items.length) {
+    toast(`Nothing new: your tree already has everything in ${fileFrom(rows).by === 'This' ? 'this file' : `${fileFrom(rows).by} file`}.`);
+    return;
+  }
+  const d = $('#merge-dialog');
+  const f = fileFrom(rows);
+  const src = plan.source;
+  const thumb = (url, alt) => (url ? `<img class="m-thumb" src="${esc(url)}" alt="${esc(alt)}">` : '<span class="m-thumb none">No photo</span>');
+
+  const count = () => {
+    let n = 0;
+    for (const it of plan.items) {
+      if (it.kind === 'change') n += it.fields.filter((x) => x.pick === 'theirs').length;
+      else if (it.on) n++;
+    }
+    return n;
+  };
+
+  const itemHtml = (it, i) => {
+    if (it.kind === 'change')
+      return `<li class="m-item m-change">
+        <div class="m-head"><b>${esc(it.title)}</b></div>
+        <table class="m-fields">
+          <thead><tr><th></th><th>Yours</th><th>${esc(f.by === 'This' ? 'In the file' : `${f.by.replace(/’s$/, '')}’s`)}</th></tr></thead>
+          <tbody>${it.fields
+            .map(
+              (x, j) => `<tr>
+                <th scope="row">${esc(x.label)}${x.unknown ? ' <small title="Added by a newer Vamsam">new</small>' : ''}</th>
+                <td><label class="pick"><input type="radio" name="f${i}-${j}" value="mine" data-i="${i}" data-j="${j}"${x.pick === 'mine' ? ' checked' : ''}><span>${esc(showValue(x.key, x.mine, plan.theirs))}</span></label></td>
+                <td><label class="pick"><input type="radio" name="f${i}-${j}" value="theirs" data-i="${i}" data-j="${j}"${x.pick === 'theirs' ? ' checked' : ''}><span>${esc(showValue(x.key, x.theirs, plan.theirs))}</span></label></td>
+              </tr>`,
+            )
+            .join('')}</tbody>
+        </table>
+      </li>`;
+    if (it.kind === 'photo')
+      return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
+        <span class="m-text"><b>${esc(it.title)}</b><span>New profile photo</span></span>
+        <span class="m-photos">${thumb(it.mine, 'Yours')}<span aria-hidden="true">→</span>${thumb(it.theirs, 'Theirs')}</span></label></li>`;
+    return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
+      ${it.kind === 'add' && it.table === 'people' ? thumb(it.photo, '') : ''}
+      <span class="m-text"><b>${esc(it.title)}</b>${it.years ? `<span>${esc(it.years)}</span>` : ''}<span>${esc(it.detail || '')}</span></span></label></li>`;
+  };
+
+  const draw = () => {
+    const c = plan.counts;
+    const summary = [
+      c.new && plural(c.new, 'new person', 'new people'),
+      c.rels && plural(c.rels, 'new link'),
+      c.changed && plural(c.changed, 'change'),
+      c.theyRemoved && plural(c.theyRemoved, 'removal'),
+    ].filter(Boolean);
+    d.innerHTML = `
+      <form method="dialog">
+        <h2 id="merge-title">Review ${esc(f.by === 'This' ? 'this file' : `${f.by} file`)}</h2>
+        <p class="hint">${esc(src.name)}${esc(f.at)} · ${esc(summary.join(' · '))}. Nothing changes until you press Merge.</p>
+        ${src.newer ? `<p class="m-note">Made with a newer Vamsam${src.app ? ` (${esc(src.app)})` : ''}. Details this version doesn’t know are still kept.</p>` : ''}
+        ${src.old ? '<p class="m-note">Made with an older Vamsam, so it can’t say which side changed a detail last. Check the suggestions below.</p>' : ''}
+        <div class="m-bulk"><button type="button" class="text-btn" data-all="theirs">Use all of theirs</button><button type="button" class="text-btn" data-all="mine">Keep all of mine</button></div>
+        <div class="m-groups">
+          ${GROUPS.map(([g, title, sub]) => {
+            const list = plan.items.map((it, i) => [it, i]).filter(([it]) => it.group === g);
+            if (!list.length) return '';
+            return `<section class="m-group"><h3>${esc(title)} <span>${list.length}</span></h3><p class="fine">${esc(sub)}</p>
+              <ul>${list.map(([it, i]) => itemHtml(it, i)).join('')}</ul></section>`;
+          }).join('')}
+        </div>
+        <div class="actions sticky">
+          <span class="fine m-count" aria-live="polite"></span>
+          <button class="btn" value="cancel">Cancel</button>
+          <button class="btn primary" value="ok" id="merge-ok">Merge</button>
+        </div>
+      </form>`;
+    refreshCount();
+  };
+  const refreshCount = () => {
+    const n = count();
+    d.querySelector('.m-count').textContent = n ? `${plural(n, 'change')} will be made` : 'Nothing selected';
+    const ok = d.querySelector('#merge-ok');
+    ok.disabled = !n;
+    ok.textContent = n ? `Merge ${plural(n, 'change')}` : 'Merge';
+  };
+  d.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.on !== undefined) plan.items[+t.dataset.on].on = t.checked;
+    if (t.dataset.j !== undefined) plan.items[+t.dataset.i].fields[+t.dataset.j].pick = t.value;
+    refreshCount();
+  };
+  d.onclick = (e) => {
+    const all = e.target.closest('[data-all]')?.dataset.all;
+    if (!all) return;
+    for (const it of plan.items) {
+      if (it.kind === 'change') it.fields.forEach((x) => (x.pick = all));
+      else if (it.group !== 'youRemoved') it.on = all === 'theirs';
+    }
+    draw();
+  };
+  draw();
+  d.returnValue = '';
+  d.showModal();
+  const answer = await new Promise((res) => d.addEventListener('close', () => res(d.returnValue), { once: true }));
+  if (answer !== 'ok' || !count()) return;
+  await safely(async () => {
+    await flush();
+    await api.saveVersion('before-merge'); // a whole-tree copy to go back to
+    const done = mutate(() => applyMerge(plan));
+    await flush();
+    renderAll();
+    fitSoon();
+    const parts = [done.added && `${done.added} added`, done.changed && `${done.changed} updated`, done.removed && `${done.removed} removed`].filter(Boolean);
+    toast(`Merged: ${parts.join(', ') || 'no changes'}. ${IS_MAC ? '⌘' : 'Ctrl'}+Z undoes it.`, false, { label: 'Share back', run: openShare });
+  });
 }
 
 /* ---------------- trees dialog ---------------- */
@@ -409,7 +609,7 @@ function openWhoAmI(firstTime = false) {
 
 /* ---------------- versions ---------------- */
 
-const KIND = { manual: 'Saved by you', auto: 'Automatic (when opened)', 'before-restore': 'Before a restore' };
+const KIND = { manual: 'Saved by you', auto: 'Automatic (when opened)', 'before-restore': 'Before a restore', 'before-merge': 'Before a merge' };
 
 async function openVersions() {
   const d = $('#versions-dialog');
@@ -635,10 +835,13 @@ function autoCheckSoon() {
 
 /* ---------------- save / share ---------------- */
 
+/** Written into every file: who made it and with which version, for the person who opens it. */
+const stamp = () => ({ by: selfId() ? fullName(P(selfId())) : '', at: Date.now(), app: appVersion });
+
 async function exportBackup() {
   await safely(async () => {
     await flush();
-    const path = await api.exportTree(false, tree.name);
+    const path = await api.exportTree(false, tree.name, stamp());
     if (path) toast('Backup file saved, including your private notes');
   });
 }
@@ -650,9 +853,10 @@ function openShare() {
       <h2 id="share-title">Share with family</h2>
       <p class="hint">Makes a family file you can send by email, WhatsApp or a USB stick. Relatives open it with Vamsam.</p>
       <div class="share-cols">
-        <div><h4>Included</h4><ul><li>Names, dates and places</li><li>Family links</li><li>Contact info</li><li>Each person’s profile photo</li></ul></div>
-        <div><h4>Left out</h4><ul><li>Your private notes</li><li>What <em>you</em> call people</li><li>Who you are</li><li>Undo and version history</li></ul></div>
+        <div><h4>Included</h4><ul><li>Names, dates and places</li><li>Family links</li><li>Contact info</li><li>Each person’s profile photo</li><li>Your name, so they know who sent it</li></ul></div>
+        <div><h4>Left out</h4><ul><li>Your private notes</li><li>What <em>you</em> call people</li><li>Your settings on this computer</li><li>Undo and version history</li></ul></div>
       </div>
+      <p class="fine">When they send their copy back, open it in Vamsam and you can review their changes before anything is merged. It works even if you have different versions of Vamsam.</p>
       <div class="actions">
         <button class="btn" value="cancel">Cancel</button>
         <button class="btn primary" value="ok">Save family file…</button>
@@ -666,7 +870,7 @@ function openShare() {
       if (d.returnValue !== 'ok') return;
       await safely(async () => {
         await flush();
-        const path = await api.exportTree(true, `${tree.name} - for family`);
+        const path = await api.exportTree(true, `${tree.name} - for family`, stamp());
         if (path) toast('Family file saved. Send it to anyone with Vamsam.');
       });
     },
@@ -915,6 +1119,7 @@ menu.addEventListener('click', async (e) => {
   if (act === 'export') exportBackup();
   if (act === 'share') openShare();
   if (act === 'import') pickAndImport();
+  if (act === 'merge') pickAndMerge();
   if (act === 'versions') openVersions();
   if (act === 'whoami') openWhoAmI();
   if (act === 'bdays') openBirthdays();
@@ -1055,6 +1260,7 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
   try {
     await loadLocal();
     if (isDesktop) appVersion = await T.app.getVersion();
+    setAppVersion(appVersion);
     $('#menu-ver').textContent = appVersion === 'web preview' ? '' : `v${appVersion}`;
     autoCheckSoon();
     if (L.textSize === undefined && window.innerWidth >= 2200) L.textSize = 1.25; // very large screens
@@ -1062,7 +1268,10 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
     if (L.hintSeen) hint.hidden = true;
     statusEl.textContent = savedText;
     const startup = await api.startupFile();
-    if (startup) return await importFile(startup);
+    if (startup) {
+      await safely(() => importFile(startup));
+      if (tree.id) return; // otherwise (they cancelled) open their last tree as usual
+    }
     const trees = await api.listTrees();
     const last = trees.find((t) => t.id === L.lastTree) || trees[0];
     if (last) await show(last.id);
@@ -1075,4 +1284,4 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
 })();
 
 // expose for debugging in the browser console
-window.vamsam = { S, L, tree, flush, api };
+window.vamsam = { S, L, tree, flush, api, importFile };

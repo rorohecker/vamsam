@@ -28,12 +28,26 @@ const desktop = {
     return out;
   },
   saveChanges: (changes) => (changes.length ? inv('save_changes', { changes }) : Promise.resolve()),
-  async exportTree(share, suggested) {
+  async exportTree(share, suggested, stamp = null) {
     let path = await T.dialog.save({ defaultPath: `${suggested}.vamsam`, filters: FILTERS });
     if (!path) return null;
     if (!path.toLowerCase().endsWith('.vamsam')) path += '.vamsam';
-    await inv('export_tree', { path, share });
+    await inv('export_tree', { path, share, stamp: stamp && JSON.stringify(stamp) });
     return path;
+  },
+  /** Every row of a family file, parsed, without importing it. */
+  async readFile(path) {
+    const raw = await inv('read_family_file', { path });
+    const out = Object.fromEntries(ROW_TABLES.map((t) => [t, {}]));
+    for (const t of ROW_TABLES)
+      for (const [id, data] of raw[t] || []) {
+        try {
+          out[t][id] = t === 'photos' ? data : JSON.parse(data);
+        } catch {
+          /* a damaged row: leave it out rather than refuse the whole file */
+        }
+      }
+    return out;
   },
   async pickFile() {
     const path = await T.dialog.open({ multiple: false, directory: false, filters: FILTERS });
@@ -42,7 +56,7 @@ const desktop = {
   importPath: (path) => inv('import_tree', { path }),
   startupFile: () => inv('startup_file'),
   listVersions: () => inv('list_versions'),
-  saveVersion: () => inv('save_version'),
+  saveVersion: (kind) => inv('save_version', { kind: kind || null }),
   restoreVersion: (version) => inv('restore_version', { version }),
   async getLocal() {
     try {
@@ -77,6 +91,17 @@ const info = (id, t) => ({
   people: Object.keys(t.rows.people).length,
   updated: t.updated || 0,
 });
+
+async function webParse(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    throw new Error('That file isn’t a Vamsam family file.');
+  }
+  if (!data?.rows?.people) throw new Error('That file isn’t a Vamsam family file.');
+  return data;
+}
 
 const web = {
   async listTrees() {
@@ -137,13 +162,16 @@ const web = {
     t.updated = now();
     writeAll(w);
   },
-  async exportTree(share, suggested) {
+  async exportTree(share, suggested, stamp = null) {
     const t = structuredClone(readAll().trees[webCur]);
+    const keep = ['format', 'removed'];
     if (share) {
-      for (const p of Object.values(t.rows.people)) PRIVATE_FIELDS.forEach((f) => delete p[f]);
-      t.rows.meta = {};
+      for (const p of Object.values(t.rows.people)) PRIVATE_FIELDS.forEach((f) => (delete p[f], p._ft && delete p._ft[f]));
+      t.rows.meta = Object.fromEntries(Object.entries(t.rows.meta || {}).filter(([k]) => keep.includes(k)));
     }
-    const blob = new Blob([JSON.stringify({ vamsam: 1, name: t.name, uid: t.uid, rows: t.rows })], { type: 'application/json' });
+    t.rows.meta = { ...(t.rows.meta || {}), info: { name: t.name, uid: t.uid } };
+    if (stamp) t.rows.meta.shared = stamp;
+    const blob = new Blob([JSON.stringify({ vamsam: 2, name: t.name, uid: t.uid, rows: t.rows })], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${suggested}.vamsam`;
@@ -160,14 +188,14 @@ const web = {
       inp.click();
     });
   },
+  async readFile(file) {
+    const data = await webParse(file);
+    const rows = { ...emptyRows(), ...data.rows };
+    rows.meta = { ...rows.meta, info: { name: data.name, uid: data.uid } };
+    return rows;
+  },
   async importPath(file) {
-    let data;
-    try {
-      data = JSON.parse(await file.text());
-    } catch {
-      throw new Error('That file isn’t a Vamsam family file.');
-    }
-    if (!data?.rows?.people) throw new Error('That file isn’t a Vamsam family file.');
+    const data = await webParse(file);
     const w = readAll();
     const id = rid();
     w.trees[id] = { name: data.name || 'Family tree', uid: data.uid || rid(), rows: { ...emptyRows(), ...data.rows }, versions: [], updated: now() };
@@ -180,10 +208,11 @@ const web = {
   async listVersions() {
     return readAll().trees[webCur].versions.map(({ id, ts, kind, rows }) => ({ id, ts, kind, people: Object.keys(rows.people).length }));
   },
-  async saveVersion() {
+  async saveVersion(kind) {
     const w = readAll();
     const t = w.trees[webCur];
-    const v = { id: `${now()}__manual`, ts: now(), kind: 'manual', rows: structuredClone(t.rows) };
+    kind = kind === 'before-merge' ? kind : 'manual';
+    const v = { id: `${now()}__${kind}`, ts: now(), kind, rows: structuredClone(t.rows) };
     t.versions = [v, ...t.versions].slice(0, 3);
     writeAll(w);
     return { id: v.id, ts: v.ts, kind: v.kind, people: Object.keys(v.rows.people).length };

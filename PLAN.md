@@ -62,4 +62,20 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - More about them (optional): work, education, native place, languages, gothram, kula deivam, blood group, website, resting place
 - MIT licence; the page itself can no longer scroll out of place
 
-Next: phase 3 merge review screen (accept / skip each change from a relative's file).
+## Done in 0.4.0
+
+- Version number in ⋯ → About & updates; auto-updater (signed with a free key, published by the Installers workflow)
+
+## Done in 0.5.0
+
+- Merge review (phase 3): opening a copy of a tree you have offers "Review their changes" or "Open as a
+  separate tree". New people (with how they connect), new links, changed details side by side with
+  per-field Yours/Theirs, changed photos, removals in their copy, and things you removed earlier.
+  Defaults come from per-field edit times (`_ft`); removals from each tree's removed list (meta `removed`).
+  A "Before a merge" version is saved and the merge is one undo step. Menu: Merge changes from a family file…
+- Version tolerance: files carry meta `format` (FORMAT = 2) and `shared` (who, when, app version).
+  Unknown fields and values from newer apps are kept, shown read-only, and carried through merges;
+  newer files open with a notice to update. Older files (no edit times / removed list) still merge.
+  The SQLite schema is unchanged, so older apps keep reading newer files.
+
+Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

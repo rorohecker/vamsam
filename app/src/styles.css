@@ -301,3 +301,52 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
 .update-notes { font: 400 13px/1.5 var(--gothic) !important; color: var(--ink-2); white-space: pre-line; max-height: 140px; overflow-y: auto; }
 .toast { display: flex; align-items: center; gap: 14px; }
 .toast-btn { background: var(--paper); color: var(--ink); border: 0; padding: 6px 12px; cursor: pointer; font: 500 13px var(--gothic); border-radius: 2px; }
+
+/* ---------- opening a copy of a tree you have ---------- */
+.choice-list { display: grid; gap: 10px; margin: 0 0 8px; }
+.choice { display: grid; gap: 4px; text-align: left; padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; color: var(--ink); }
+.choice:hover, .choice:focus-visible { border-color: var(--ink); background: #ece5d6; }
+.choice b { font: 700 16px var(--mincho); }
+.choice span { font: 400 13px/1.45 var(--gothic); color: var(--muted); }
+.choice:first-child { border-left: 3px solid var(--seal); }
+
+/* ---------- merge review ---------- */
+.dlg.merge { width: min(760px, 96vw); padding-bottom: 0; }
+.m-note { font: 500 13px/1.5 var(--gothic) !important; background: var(--paper); border-left: 3px solid var(--seal); padding: 8px 12px; }
+.m-bulk { display: flex; gap: 18px; justify-content: flex-end; margin: -6px 0 6px; }
+.m-group { margin: 0 0 22px; }
+.m-group h3 { margin: 0; font: 700 17px var(--mincho); display: flex; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--ink); padding-bottom: 6px; }
+.m-group h3 span { font: 500 12px var(--gothic); color: var(--paper); background: var(--ink-2); border-radius: 9px; padding: 1px 8px; }
+.m-group .fine { margin: 6px 0 4px !important; font: 400 12px var(--gothic) !important; color: var(--muted); }
+.m-group ul { list-style: none; margin: 0; padding: 0; }
+.m-item { border-bottom: 1px dotted var(--line); }
+.m-row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; cursor: pointer; }
+.m-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--seal); flex: none; }
+.m-row:hover { background: rgb(255 255 255 / .35); }
+.m-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.m-text b { font: 700 15px var(--mincho); }
+.m-text span { font: 400 13px/1.4 var(--gothic); color: var(--muted); }
+.m-thumb { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; border: 1px solid var(--line); background: var(--paper); }
+.m-thumb.none { display: grid; place-items: center; font: 400 9px var(--gothic); color: var(--muted); text-align: center; }
+.m-photos { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.m-change { padding: 10px 0 12px; }
+.m-head b { font: 700 15px var(--mincho); }
+.m-fields { width: 100%; border-collapse: collapse; margin-top: 6px; table-layout: fixed; }
+.m-fields thead th { font: 500 11px var(--gothic); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 0 6px 4px; }
+.m-fields thead th:first-child { width: 28%; }
+.m-fields tbody th { font: 500 13px var(--gothic); color: var(--ink-2); text-align: left; padding: 4px 6px; vertical-align: top; }
+.m-fields tbody th small { font-size: 10px; color: var(--seal); border: 1px solid currentColor; border-radius: 6px; padding: 0 4px; }
+.m-fields td { padding: 3px 4px; vertical-align: top; }
+.pick { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid transparent; border-radius: 2px; cursor: pointer; font: 500 14px/1.35 var(--mincho); overflow-wrap: anywhere; }
+.pick input { accent-color: var(--seal); margin-top: 3px; flex: none; }
+.pick:has(input:checked) { border-color: var(--ink); background: var(--paper); }
+.pick:has(input:not(:checked)) span { color: var(--muted); text-decoration: line-through; text-decoration-color: rgb(94 88 78 / .5); }
+.pick:has(input:focus-visible) { outline: 2px solid var(--seal); outline-offset: 1px; }
+.actions.sticky { position: sticky; bottom: 0; background: var(--paper-2); padding: 14px 0 22px; margin-top: 4px; border-top: 1px solid var(--line); align-items: center; }
+.m-count { margin-right: auto; font: 400 13px var(--gothic); color: var(--muted); }
+.btn:disabled { opacity: .45; cursor: default; }
+
+.newer-fields { margin-top: 12px; border-top: 1px dotted var(--line); padding-top: 8px; }
+.newer-fields dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0 0; font: 500 13px var(--mincho); }
+.newer-fields dt { color: var(--muted); font: 400 12px var(--gothic); }
+.newer-fields dd { margin: 0; overflow-wrap: anywhere; }

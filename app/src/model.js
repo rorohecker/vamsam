@@ -6,6 +6,10 @@
 // union:  { id, partners: [personId, personId?], status, since }   (a couple, or a single parent)
 // link:   { id, child, union, type }   type: birth | adopted | step | foster | guardian
 // Siblings are never stored: they are worked out from shared unions/parents.
+//
+// Every row also carries `_ft`: { field: last-edited ms }. Merging uses it to tell which side
+// changed a detail more recently. Fields this version doesn't know (from a newer Vamsam) are
+// kept untouched, so files can travel between old and new copies of the app without loss.
 
 import { api } from './store.js';
 
@@ -19,8 +23,21 @@ export const S = {
   photos: {},
 };
 
-/** The open tree: { id, name, uid, people, updated } */
+/** The open tree: { id, name, uid, people, updated, newer: app version that wrote a newer format } */
 export const tree = { id: null, name: '' };
+
+/** Bumped only when older apps would misread a file. Unknown fields alone never need a bump. */
+export const FORMAT = 2;
+let appVersion = '';
+export const setAppVersion = (v) => (appVersion = v);
+
+/** People, couples and links removed from this tree: { table: { id: ms } }. Lets a merge tell
+ *  "removed here" apart from "never had it". */
+export let removed = {};
+let savedRemoved = '{}';
+let formatOk = false;
+const PRIVATE = new Set(['notes', 'callLatin', 'callTamil']);
+const SKIP_STAMP = new Set(['_ft', '_t', 'id']);
 
 export const uid = () =>
   crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -81,8 +98,15 @@ export async function openTree(id) {
   S.unions = db.unions;
   S.links = db.links;
   S.photos = db.photos;
+  normalize();
   saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
   for (const t of TABLES) for (const [rid, v] of Object.entries(S[t])) saved[t][rid] = ser(t, v);
+  removed = db.meta?.removed && typeof db.meta.removed === 'object' ? structuredClone(db.meta.removed) : {};
+  savedRemoved = JSON.stringify(removed);
+  const fmt = db.meta?.format;
+  tree.newer = fmt && +fmt.format > FORMAT ? fmt.app || 'a newer version' : null;
+  // stamp the file with this app's format once, unless a newer app wrote it (keep its stamp)
+  formatOk = !!fmt && (+fmt.format > FORMAT || (+fmt.format === FORMAT && fmt.app === appVersion));
   // version 0.1 kept "who you are" inside the tree; move it to this computer's settings
   const legacySelf = db.meta?.settings?.selfId;
   if (legacySelf && !L.selfByTree[id] && S.people[legacySelf]) L.selfByTree[id] = legacySelf;
@@ -94,6 +118,20 @@ export async function openTree(id) {
   return info;
 }
 
+/** Makes rows from older or newer files safe to use, without dropping anything. */
+function normalize() {
+  for (const u of Object.values(S.unions)) if (!Array.isArray(u.partners)) u.partners = [u.partners].filter(Boolean);
+  for (const l of Object.values(S.links)) if (!l.type) l.type = 'birth';
+  for (const [id, p] of Object.entries(S.people)) if (!p.id) p.id = id;
+}
+
+/** Field-by-field differences between two rows, ignoring bookkeeping. */
+export function changedFields(a = {}, b = {}) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].filter((k) => !SKIP_STAMP.has(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+}
+export const isPrivateField = (k) => PRIVATE.has(k);
+
 export function closeTree() {
   tree.id = null;
   tree.name = '';
@@ -102,6 +140,8 @@ export function closeTree() {
   S.links = {};
   S.photos = {};
   saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
+  removed = {};
+  savedRemoved = '{}';
   undoStack.length = 0;
   redoStack.length = 0;
 }
@@ -119,18 +159,48 @@ export function flush() {
     if (!tree.id) return;
     const changes = [];
     const next = {};
+    const ts = Date.now();
+    // a new profile photo counts as an edit to that person (so merging can pick the newer photo)
+    const photoChanged = new Set(
+      [...Object.keys(S.photos), ...Object.keys(saved.photos)].filter((id) => saved.photos[id] !== ser('photos', S.photos[id])),
+    );
     for (const t of TABLES) {
       next[t] = {};
       for (const [rid, v] of Object.entries(S[t])) {
-        const s = ser(t, v);
+        let s = ser(t, v);
+        const photo = t === 'people' && photoChanged.has(rid);
+        if (saved[t][rid] !== s || photo) {
+          if (t !== 'photos' && v && typeof v === 'object') {
+            // note which details changed, and when
+            const before = saved[t][rid] ? JSON.parse(saved[t][rid]) : {};
+            const fields = changedFields(before, v);
+            if (photo) fields.push('photo');
+            if (fields.length) {
+              v._ft = { ...(v._ft || {}) };
+              for (const f of fields) v._ft[f] = ts;
+              s = ser(t, v);
+            }
+          }
+          changes.push({ table: t, id: rid, data: s });
+          if (removed[t]?.[rid]) delete removed[t][rid]; // brought back (undo, or a merge)
+        }
         next[t][rid] = s;
-        if (saved[t][rid] !== s) changes.push({ table: t, id: rid, data: s });
       }
-      for (const rid of Object.keys(saved[t])) if (!(rid in S[t])) changes.push({ table: t, id: rid, data: null });
+      for (const rid of Object.keys(saved[t]))
+        if (!(rid in S[t])) {
+          changes.push({ table: t, id: rid, data: null });
+          (removed[t] ||= {})[rid] = ts;
+        }
     }
+    const rem = JSON.stringify(removed);
+    if (rem !== savedRemoved) changes.push({ table: 'meta', id: 'removed', data: rem });
+    if (!formatOk && (changes.length || Object.keys(S.people).length))
+      changes.push({ table: 'meta', id: 'format', data: JSON.stringify({ format: FORMAT, app: appVersion }) });
     try {
       await api.saveChanges(changes);
       saved = next;
+      savedRemoved = rem;
+      formatOk = true;
       setStatus('saved');
     } catch (e) {
       console.error(e);

@@ -145,8 +145,14 @@ fn save_changes(app: State<App>, changes: Vec<Change>) -> Res<()> {
 /* ---------- files ---------- */
 
 #[tauri::command]
-fn export_tree(app: State<App>, path: String, share: bool) -> Res<()> {
-    with_cur!(app, c => Store::export(&c.conn, &PathBuf::from(path), share))
+fn export_tree(app: State<App>, path: String, share: bool, stamp: Option<String>) -> Res<()> {
+    with_cur!(app, c => Store::export(&c.conn, &PathBuf::from(path), share, stamp.as_deref()))
+}
+
+/// All rows of a family file, for the merge review. Nothing is imported.
+#[tauri::command]
+fn read_family_file(path: String) -> Res<HashMap<String, Vec<(String, String)>>> {
+    Store::read_file(&PathBuf::from(path))
 }
 
 #[tauri::command]
@@ -168,8 +174,12 @@ fn list_versions(app: State<App>) -> Res<Vec<VersionInfo>> {
 }
 
 #[tauri::command]
-fn save_version(app: State<App>) -> Res<VersionInfo> {
-    with_cur!(app, c => app.store.save_version(&c.id, &c.conn, "manual"))
+fn save_version(app: State<App>, kind: Option<String>) -> Res<VersionInfo> {
+    let kind = match kind.as_deref() {
+        Some("before-merge") => "before-merge",
+        _ => "manual",
+    };
+    with_cur!(app, c => app.store.save_version(&c.id, &c.conn, kind))
 }
 
 #[tauri::command]
@@ -225,6 +235,7 @@ pub fn run() {
             save_changes,
             export_tree,
             import_tree,
+            read_family_file,
             startup_file,
             list_versions,
             save_version,

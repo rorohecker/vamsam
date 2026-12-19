@@ -7,6 +7,7 @@ import {
 import { relate } from './kinship.js';
 import { esc, INK, SEAL } from './tree.js';
 import { dateInputs, readDate, formatDate, ageOn } from './dates.js';
+import { knownField, labelOf, show as showValue } from './merge.js';
 import { NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday } from './astro.js';
 
 const BLOOD = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
@@ -17,7 +18,7 @@ export function tamilMonthOf(p) {
   return p.tamilMonth !== undefined && p.tamilMonth !== '' ? +p.tamilMonth : birthTamilMonth(p.born);
 }
 export function starBirthday(p) {
-  if (p.living === false || p.nakshatra === undefined || p.nakshatra === '') return null;
+  if (p.living === false || !NAKSHATRAS[+p.nakshatra] || p.nakshatra === '') return null;
   return nextStarBirthday(p.nakshatra, tamilMonthOf(p));
 }
 const when = (d) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
@@ -43,15 +44,18 @@ const STATUS_LABEL = Object.fromEntries(PERSON_STATUSES);
 /** A person's relationship status: what they set, else worked out from their partners. */
 export function personStatus(id) {
   const p = P(id);
-  if (p?.relStatus) return { value: p.relStatus, label: STATUS_LABEL[p.relStatus], derived: false };
+  if (p?.relStatus) return { value: p.relStatus, label: STATUS_LABEL[p.relStatus] || nice(p.relStatus), derived: false };
   const us = partnersOf(id).map((x) => x.union);
   if (!us.length) return { value: '', label: '', derived: true };
   const order = ['married', 'partnered', 'engaged', 'separated', 'widowed', 'divorced'];
   const best = us.map((u) => u.status || 'married').sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
-  return { value: best, label: STATUS_LABEL[best], derived: true };
+  return { value: best, label: STATUS_LABEL[best] || nice(best), derived: true };
 }
 
+// A value from a newer Vamsam that this version doesn't list stays selected (and unchanged).
+const nice = (v) => { const s = String(v).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
 const opts = (list, cur) =>
+  (cur && !list.some(([v]) => v === cur) ? `<option value="${esc(cur)}" selected>${esc(nice(cur))}</option>` : '') +
   list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('');
 
 const LOCK = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>`;
@@ -170,7 +174,7 @@ export function renderPanel(el, id, ctx) {
     ${astroSection(p, ctx.showTamil)}
   </details>
 
-  <details${MORE_FIELDS.some((k) => p[k]) ? ' open' : ''}>
+  <details${MORE_FIELDS.some((k) => p[k]) || Object.keys(p).some((k) => !k.startsWith('_') && k !== 'id' && !knownField(k)) ? ' open' : ''}>
     <summary>More about them <small>optional</small></summary>
     <div class="grid2">
       ${field(id, 'occupation', 'Work / occupation')}
@@ -184,6 +188,7 @@ export function renderPanel(el, id, ctx) {
       ${field(id, 'website', 'Website / social', { placeholder: 'instagram.com/…' })}
       ${p.living === false ? field(id, 'restingPlace', 'Resting place', { wide: true, placeholder: 'Cemetery, or where ashes were scattered' }) : ''}
     </div>
+    ${newerFields(p)}
   </details>
 
   <details>
@@ -427,8 +432,8 @@ function chips(p, status, showTamil) {
   if (status.label) out.push(status.label);
   const w = westernSign(p.born);
   if (w) out.push(`${w.symbol} ${w.name}`);
-  if (p.rasi !== undefined && p.rasi !== '') out.push(`${RASIS[+p.rasi][2]} ${RASIS[+p.rasi][0]} rasi`);
-  if (p.nakshatra !== undefined && p.nakshatra !== '') out.push(`${NAKSHATRAS[+p.nakshatra][0]} star`);
+  if (p.rasi !== '' && RASIS[+p.rasi]) out.push(`${RASIS[+p.rasi][2]} ${RASIS[+p.rasi][0]} rasi`);
+  if (p.nakshatra !== '' && NAKSHATRAS[+p.nakshatra]) out.push(`${NAKSHATRAS[+p.nakshatra][0]} star`);
   return out.length ? `<p class="chips">${out.map((c) => `<span class="status-chip">${esc(c)}</span>`).join('')}</p>` : '';
 }
 
@@ -454,4 +459,12 @@ function astroSection(p, showTamil) {
     ${p.astroUnsure ? '<p class="hint warn">The star changed close to this birth time, so check it against a horoscope.</p>' : ''}
     ${next ? `<p class="star-next"><b>Next star birthday</b> ${esc(when(next.date))}${next.days === 0 ? ' · today' : ` · in ${next.days} days`}</p>` : ''}
     ${canWork ? '<p class="fine">Worked out for Indian time (IST). Star birthdays use sunrise where you are. Check a panchangam for important dates.</p>' : ''}`;
+}
+
+/** Details added by a newer Vamsam: shown read-only and kept as they are. */
+function newerFields(p) {
+  const keys = Object.keys(p).filter((k) => !k.startsWith('_') && k !== 'id' && !knownField(k) && p[k] !== '' && p[k] != null);
+  if (!keys.length) return '';
+  return `<div class="newer-fields"><p class="fine">From a newer version of Vamsam. Kept as they are; update to edit them.</p>
+    <dl>${keys.map((k) => `<dt>${esc(labelOf(k))}</dt><dd>${esc(showValue(k, p[k]))}</dd>`).join('')}</dl></div>`;
 }

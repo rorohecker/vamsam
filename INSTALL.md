@@ -27,6 +27,24 @@ after that it opens like any other app.
 Vamsam will ask **"Who are you in this tree?"** Pick yourself, and it will show what *you* call
 everyone. This choice stays on your computer, so the same file works for everyone in the family.
 
+## When someone sends their copy back
+
+If the file is a copy of a tree you already have (for example, you shared it and a cousin added
+their children), Vamsam asks what to do:
+
+- **Review their changes** (recommended): you see each new person, each changed detail (yours and
+  theirs side by side) and anything they removed. Tick what to keep, then press **Merge**.
+  Nothing changes until you do, a copy of your tree is saved first (⋯ → **Versions**), and
+  **Ctrl+Z** (⌘Z on Mac) undoes the whole merge.
+- **Open as a separate tree**: keeps their copy apart from yours.
+
+You can also use ⋯ → **Merge changes from a family file…** at any time.
+
+**Different versions of Vamsam are fine.** Files work both ways between older and newer copies
+of the app. If a file was made with a newer version, Vamsam opens it, keeps every detail, and
+suggests updating so you can see them all. Vamsam checks for updates by itself
+(⋯ → **About & updates**).
+
 ## Where your tree is kept
 
 Everything stays on your computer and saves as you go. Vamsam also keeps the 3 most recent full

@@ -225,10 +225,19 @@ impl Store {
     }
 
     /// Writes a family file. `share` strips private notes, personal terms and history.
-    pub fn export(conn: &Connection, dest: &Path, share: bool) -> Res<()> {
+    /// `stamp` (JSON: who made the file, when, with which app version) is stored as meta 'shared'.
+    pub fn export(conn: &Connection, dest: &Path, share: bool, stamp: Option<&str>) -> Res<()> {
         vacuum_into(conn, dest)?;
+        let out = Connection::open(dest).map_err(e)?;
+        if let Some(st) = stamp {
+            out.execute(
+                "INSERT INTO meta (id, data, updated_at) VALUES ('shared', ?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+                params![st, now_ms()],
+            )
+            .map_err(e)?;
+        }
         if share {
-            let out = Connection::open(dest).map_err(e)?;
             let rows: Vec<(String, String)> = {
                 let mut st = out.prepare("SELECT id, data FROM people").map_err(e)?;
                 let r = st
@@ -244,15 +253,51 @@ impl Store {
                     for f in PRIVATE_FIELDS {
                         o.remove(f);
                     }
+                    // edit times too: not even *when* a private note changed leaves this computer
+                    if let Some(ft) = o.get_mut("_ft").and_then(|x| x.as_object_mut()) {
+                        for f in PRIVATE_FIELDS {
+                            ft.remove(f);
+                        }
+                    }
                 }
                 out.execute("UPDATE people SET data = ?1 WHERE id = ?2", params![v.to_string(), id]).map_err(e)?;
             }
             out.execute("DELETE FROM changelog", []).map_err(e)?;
-            out.execute("DELETE FROM meta WHERE id <> 'info'", []).map_err(e)?;
+            // keep what merging needs: the family id, the file format and who was removed
+            out.execute("DELETE FROM meta WHERE id NOT IN ('info', 'format', 'removed', 'shared')", []).map_err(e)?;
             // rewrite the file so deleted text can't be recovered from free pages
             out.execute_batch("VACUUM").map_err(e)?;
         }
         Ok(())
+    }
+
+    /// Reads every row of a family file without importing it (for reviewing a merge).
+    /// Tables a file doesn't have (older or newer versions) simply come back empty.
+    pub fn read_file(src: &Path) -> Res<std::collections::HashMap<String, Vec<(String, String)>>> {
+        let bad = || "That file isn’t a Vamsam family file.".to_string();
+        let conn = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| bad())?;
+        let has = |t: &str| -> bool {
+            conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1", [t], |r| r.get::<_, i64>(0))
+                .map(|n| n > 0)
+                .unwrap_or(false)
+        };
+        if !has("people") {
+            return Err(bad());
+        }
+        let mut out = std::collections::HashMap::new();
+        for t in TABLES {
+            let mut rows = vec![];
+            if has(t) {
+                let mut st = conn.prepare(&format!("SELECT id, data FROM {t}")).map_err(e)?;
+                rows = st
+                    .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                    .map_err(e)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(e)?;
+            }
+            out.insert(t.to_string(), rows);
+        }
+        Ok(out)
     }
 
     /// Imports a family file as a new tree. Keeps its family-tree uid (for future merging).
@@ -405,13 +450,13 @@ mod tests {
         let dir = tmp_root("share-out");
         fs::create_dir_all(&dir).unwrap();
         let shared = dir.join("hale.vamsam");
-        Store::export(&c, &shared, true).unwrap();
+        Store::export(&c, &shared, true, None).unwrap();
         let bytes = fs::read(&shared).unwrap();
         let hay = String::from_utf8_lossy(&bytes);
         assert!(!hay.contains("SECRET-NOTE"), "notes must not be anywhere in a shared file");
         assert!(hay.contains("123"), "contact info is shared");
         let full = dir.join("full.vamsam");
-        Store::export(&c, &full, false).unwrap();
+        Store::export(&c, &full, false, None).unwrap();
         assert!(String::from_utf8_lossy(&fs::read(&full).unwrap()).contains("SECRET-NOTE"));
 
         let s2 = Store::new(tmp_root("share-import")).unwrap();
@@ -422,6 +467,30 @@ mod tests {
         let cb = open_db(&s2.tree_db(&b)).unwrap();
         let settings: i64 = cb.query_row("SELECT COUNT(*) FROM meta WHERE id='settings'", [], |r| r.get(0)).unwrap();
         assert_eq!(settings, 0, "the sender's own settings (who they are) are not shared");
+    }
+
+    #[test]
+    fn shared_file_keeps_merge_info_and_can_be_read() {
+        let root = tmp_root("merge");
+        let s = Store::new(root.clone()).unwrap();
+        let id = s.create_tree("Kin").unwrap();
+        let c = open_db(&s.tree_db(&id)).unwrap();
+        put(&c, "people", "p1", r#"{"id":"p1","given":"Ravi","notes":"secret","futureField":"kept","_ft":{"notes":5,"given":6}}"#);
+        put(&c, "meta", "removed", r#"{"people":{"p9":1}}"#);
+        put(&c, "meta", "format", r#"{"format":2}"#);
+        put(&c, "meta", "settings", r#"{"x":1}"#);
+        let f = root.join("share.vamsam");
+        Store::export(&c, &f, true, Some(r#"{"by":"Meera"}"#)).unwrap();
+        let rows = Store::read_file(&f).unwrap();
+        let meta: Vec<&str> = rows["meta"].iter().map(|(i, _)| i.as_str()).collect();
+        for k in ["info", "removed", "format", "shared"] {
+            assert!(meta.contains(&k), "missing meta {k}");
+        }
+        assert!(!meta.contains(&"settings"));
+        let p = &rows["people"][0].1;
+        assert!(p.contains("futureField") && !p.contains("secret"));
+        assert!(!p.contains("notes") && p.contains(r#""given":6"#), "private edit times must not be shared: {p}");
+        assert!(Store::read_file(&root.join("nope.vamsam")).is_err());
     }
 
     #[test]
