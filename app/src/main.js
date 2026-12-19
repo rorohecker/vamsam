@@ -208,7 +208,18 @@ function renderPanelNow(sides = computeSides(selfId())) {
 
 function renderFinder() {
   const inp = $('#finder');
-  if (document.activeElement !== inp) inp.value = P(ui.selected) ? fullName(P(ui.selected)) : '';
+  const sp = P(ui.selected);
+  if (document.activeElement !== inp) {
+    // given + family name (middle names make it too long to see the family name); full name on hover
+    inp.value = sp ? [sp.given, sp.family].filter(Boolean).join(' ') || fullName(sp) : '';
+    inp.title = sp ? `${fullName(sp)} — find someone (Ctrl+F)` : 'Find someone (Ctrl+F)';
+    // a long name gets a slightly smaller font rather than being cut off
+    inp.style.fontSize = '';
+    const over = () => inp.scrollWidth > inp.clientWidth + 1;
+    if (over()) inp.style.fontSize = '12.5px';
+    // still too long (narrow window): keep the family name, shorten the given name to its initial
+    if (over() && sp.given && sp.family) inp.value = `${sp.given[0]}. ${sp.family}`;
+  }
   const compare = !!fromId();
   $('#finder-prefix').textContent = compare ? 'How is' : 'Find';
   $('#finder-suffix').hidden = $('#from-wrap').hidden = $('#finder-q').hidden = !compare;
@@ -1481,7 +1492,10 @@ svg.addEventListener('pointerdown', () => {
 let fitTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => viewport.fit(ui.pos), 200);
+  fitTimer = setTimeout(() => {
+    viewport.fit(ui.pos);
+    renderFinder(); // the name in the search box may fit differently now
+  }, 200);
 });
 
 /* ---------------- start ---------------- */

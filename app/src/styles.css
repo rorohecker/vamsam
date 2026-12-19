@@ -37,8 +37,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tab.is-active { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
 .finder { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 1 auto; font: 500 13px var(--mincho); color: var(--muted); min-width: 0; }
 .finder > label, .finder > span { white-space: nowrap; }
-.finder-box { position: relative; flex: 1 1 210px; min-width: 84px; }
-.finder-box.from-box { flex: 1 1 150px; min-width: 64px; }
+.finder-box { position: relative; flex: 1 1 270px; min-width: 84px; }
+.finder-box.from-box { flex: 0 1 96px; min-width: 64px; }
+.finder-box.from-box:has(.is-other), .finder-box.from-box:focus-within { flex: 1 1 160px; }
 .finder input { font: 500 14px var(--mincho); color: var(--ink); height: 34px; border: 0; border-bottom: 1px solid var(--ink); background: transparent; padding: 0 4px; width: 100%; box-sizing: border-box; }
 .finder input:focus { outline: none; border-bottom-width: 2px; }
 .finder-list { position: absolute; top: 40px; left: 0; z-index: 30; margin: 0; padding: 4px 0; list-style: none; width: max(100%, 300px); max-height: min(60vh, 460px); overflow-y: auto; background: var(--paper-2); border: 1px solid var(--ink); box-shadow: 0 8px 24px rgb(30 27 23 / .14); }

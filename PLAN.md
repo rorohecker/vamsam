@@ -114,4 +114,9 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Tree name keeps its room in the top bar; the search boxes shrink instead
 - Switching trees clears the comparison and filter
 
+## Done in 0.7.2
+
+- Search box shows given + family name (full name on hover), smaller font or initial + family name
+  when space is short, so the family name is never cut off
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.
