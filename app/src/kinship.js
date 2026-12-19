@@ -2,7 +2,7 @@
 // Tamil terms vary by region and family; anyone can override them per person
 // ("What you call them"), and the override always wins.
 
-import { S, P, parentsOf, partnersOf, unionsOf, siblingsOf, birthYear, pathBetween, shortName } from './model.js';
+import { S, P, parentsOf, parentLinks, childrenOf, partnersOf, unionsOf, siblingsOf, coChildren, birthYear, pathBetween, shortName } from './model.js';
 
 const g = (id) => P(id)?.gender || '';
 const pick = (id, m, f, o) => (g(id) === 'male' ? m : g(id) === 'female' ? f : o);
@@ -22,10 +22,18 @@ function upMap(id) {
   while (q.length) {
     const c = q.shift();
     const cur = m.get(c);
-    for (const p of parentsOf(c)) {
-      if (p.type === 'step' || m.has(p.id)) continue;
-      m.set(p.id, { d: cur.d + 1, prev: c, adopted: cur.adopted || p.type === 'adopted' });
-      q.push(p.id);
+    for (const { link, union } of parentLinks(c)) {
+      if (link.type === 'step') continue;
+      const adopted = cur.adopted || link.type === 'adopted';
+      // the couple itself counts as a shared ancestor, so brothers and sisters linked
+      // without their parents in the tree are still family by blood
+      const u = 'u:' + union.id;
+      if (!m.has(u)) m.set(u, { d: cur.d + 1, prev: c, adopted });
+      for (const p of union.partners) {
+        if (!S.people[p] || m.has(p)) continue;
+        m.set(p, { d: cur.d + 1, prev: c, adopted });
+        q.push(p);
+      }
     }
   }
   return m;
@@ -221,6 +229,35 @@ function partnersKin(self, t, Sp, rr) {
   return { en: `${shortName(P(Sp))}’s ${englishBlood(rr, t, Sp)}`, ta: null };
 }
 
+/** "Father's sister's husband": the chain from self to t, read off the shortest path. */
+function chainWords(path) {
+  const steps = [];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    const kind = parentsOf(a).some((x) => x.id === b)
+      ? 'up'
+      : childrenOf(a).some((x) => x.id === b)
+        ? 'down'
+        : partnersOf(a).some((x) => x.id === b)
+          ? 'partner'
+          : 'sib';
+    steps.push([kind, b]);
+  }
+  const words = [];
+  for (let i = 0; i < steps.length; i++) {
+    const [k, id] = steps[i];
+    if (k === 'up' && steps[i + 1]?.[0] === 'down') {
+      words.push(pick(steps[i + 1][1], 'brother', 'sister', 'sibling'));
+      i++;
+    } else
+      words.push(
+        k === 'up' ? pick(id, 'father', 'mother', 'parent') : k === 'down' ? pick(id, 'son', 'daughter', 'child') : k === 'partner' ? pick(id, 'husband', 'wife', 'partner') : pick(id, 'brother', 'sister', 'sibling'),
+      );
+  }
+  return cap(words.join('’s '));
+}
+
 /**
  * What `t` is to `self`.
  * Returns { en, ta: {latin, script} | null, detail, path: [ids] }.
@@ -252,6 +289,16 @@ export function relate(self, t, own = true) {
       }
     }
     if (!out) {
+      // a parent's partner's child (not your parent's child): stepbrother / stepsister
+      for (const par of parentsOf(self)) {
+        if (par.type === 'step') continue;
+        if (partnersOf(par.id).some((x) => parentsOf(t).some((y) => y.id === x.id && y.type !== 'step'))) {
+          out = { en: pick(t, 'Stepbrother', 'Stepsister', 'Stepsibling'), ta: null, detail: chainWords(path) };
+          break;
+        }
+      }
+    }
+    if (!out) {
       for (const sp of partnersOf(t)) {
         const rr = blood(self, sp.id);
         if (rr && sp.id !== self) {
@@ -273,7 +320,7 @@ export function relate(self, t, own = true) {
         }
       }
     }
-    if (!out) out = { en: path.length ? 'Related by marriage' : 'Not connected yet', ta: null, detail: '' };
+    if (!out) out = { en: path.length ? 'Related by marriage' : 'Not connected yet', ta: null, detail: path.length > 1 ? chainWords(path) : '' };
   }
   if (own && (p.callLatin || p.callTamil)) out.ta = T(p.callLatin || out.ta?.latin || '', p.callTamil || '');
   out.path = path;
