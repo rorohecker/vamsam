@@ -44,3 +44,15 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 ## Known limits
 
 - Google Photos only allows **picking** photos, not browsing the whole library. Picked photos are copied into the app.
+
+## Done in 0.2.0 (2026-12-18)
+
+- Several trees: new, duplicate, rename, delete (to trash); backup file, share-with-family file, open a family file
+- "Who am I" stored per computer; 3 restorable versions per tree
+- Exact birthdays (day / month / year, or partial, or "about"); age shown
+- Relationship status per person, including Single (otherwise worked out from partners)
+- Upcoming birthdays and wedding anniversaries (topbar badge for the next two weeks)
+- Bundled fonts, text size, window-size layouts, fuzzy search, arrow-key navigation
+- Windows installer; GitHub Actions workflow for Windows + Mac installers; INSTALL.md for relatives
+
+Next: phase 3 merge review screen (accept / skip each change from a relative's file).

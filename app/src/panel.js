@@ -6,6 +6,7 @@ import {
 } from './model.js';
 import { relate } from './kinship.js';
 import { esc, INK, SEAL } from './tree.js';
+import { dateInputs, readDate, formatDate, ageOn } from './dates.js';
 
 const LINK_TYPES = [
   ['birth', 'Birth'],
@@ -22,6 +23,20 @@ const STATUSES = [
   ['divorced', 'Divorced'],
   ['widowed', 'Widowed'],
 ];
+export const PERSON_STATUSES = [['single', 'Single'], ...STATUSES];
+const STATUS_LABEL = Object.fromEntries(PERSON_STATUSES);
+
+/** A person's relationship status: what they set, else worked out from their partners. */
+export function personStatus(id) {
+  const p = P(id);
+  if (p?.relStatus) return { value: p.relStatus, label: STATUS_LABEL[p.relStatus], derived: false };
+  const us = partnersOf(id).map((x) => x.union);
+  if (!us.length) return { value: '', label: '', derived: true };
+  const order = ['married', 'partnered', 'engaged', 'separated', 'widowed', 'divorced'];
+  const best = us.map((u) => u.status || 'married').sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
+  return { value: best, label: STATUS_LABEL[best], derived: true };
+}
+
 const opts = (list, cur) =>
   list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('');
 
@@ -59,7 +74,11 @@ export function renderPanel(el, id, ctx) {
   const second = ctx.showTamil && rel.ta?.latin ? [rel.en, rel.detail].filter(Boolean).join(' · ') : rel.detail;
   const pathText = rel.path?.length > 1 ? rel.path.map((x) => shortName(P(x))).join(' → ') : isSelf ? 'Every line is drawn from you.' : '';
   const place = p.livesIn || p.birthPlace || '';
-  const sub = [yearsLabel(p), place].filter(Boolean).join(' · ');
+  const age = p.living !== false ? ageOn(p.born) : null;
+  const bornText = formatDate(p.born);
+  const lifeText = p.living === false ? yearsLabel(p) : bornText ? `b. ${bornText}${age != null && age >= 0 ? ` · age ${age}` : ''}` : '';
+  const status = personStatus(id);
+  const sub = [lifeText, place].filter(Boolean).join(' · ');
   const photo = p.hasPhoto && S.photos[id];
 
   const parents = parentLinks(id);
@@ -75,6 +94,7 @@ export function renderPanel(el, id, ctx) {
     <div class="p-title">
       <h2>${esc(fullName(p))}</h2>
       ${sub ? `<p class="sub">${esc(sub)}</p>` : ''}
+      ${status.label ? `<p class="status-chip">${esc(status.label)}</p>` : ''}
     </div>
   </div>
 
@@ -106,17 +126,28 @@ export function renderPanel(el, id, ctx) {
     <div class="grid2">
       ${field(id, 'given', 'Given name')}
       ${field(id, 'family', 'Family name')}
-      ${field(id, 'birthName', 'Birth / maiden name')}
-      ${field(id, 'nickname', 'Nickname')}
-      ${field(id, 'nativeName', 'Name in Tamil / native script', { wide: true })}
       <div class="fld"><label for="f-gender">Gender</label>
         <select id="f-gender" data-field="gender">${opts([['', '—'], ['male', 'Male'], ['female', 'Female'], ['other', 'Other']], p.gender || '')}</select></div>
-      ${field(id, 'born', 'Born', { placeholder: 'e.g. 1966 or c. 1920' })}
+      <div class="fld"><label for="f-relStatus">Relationship status</label>
+        <select id="f-relStatus" data-field="relStatus">
+          <option value="">${partners.length && status.derived ? `Auto · ${esc(status.label)}` : partners.length ? 'Auto' : 'Not set'}</option>
+          ${opts(PERSON_STATUSES, p.relStatus || '')}
+        </select></div>
+      <div class="wide">${dateInputs('born', p.born, 'Birthday', { idPrefix: 'f' })}</div>
       ${field(id, 'birthPlace', 'Birthplace')}
       ${field(id, 'livesIn', 'Lives in')}
-      ${field(id, 'placesLived', 'Places lived before', { wide: true, placeholder: 'Madurai, Chennai…' })}
       <div class="fld wide check"><label><input type="checkbox" data-field="living"${p.living === false ? '' : ' checked'}> Living</label></div>
-      ${p.living === false ? field(id, 'died', 'Died', { placeholder: 'year or date' }) + field(id, 'deathPlace', 'Place of death') : ''}
+      ${p.living === false ? `<div class="wide">${dateInputs('died', p.died, 'Died', { idPrefix: 'f' })}</div>` + field(id, 'deathPlace', 'Place of death', { wide: true }) : ''}
+    </div>
+  </details>
+
+  <details${p.birthName || p.nickname || p.nativeName || p.placesLived ? ' open' : ''}>
+    <summary>Other names &amp; places</summary>
+    <div class="grid2">
+      ${field(id, 'nickname', 'Nickname')}
+      ${field(id, 'birthName', 'Birth / maiden name')}
+      ${field(id, 'nativeName', 'Name in Tamil / native script', { wide: true })}
+      ${field(id, 'placesLived', 'Places lived before', { wide: true, placeholder: 'Madurai, Chennai…' })}
     </div>
   </details>
 
@@ -167,7 +198,7 @@ export function renderPanel(el, id, ctx) {
                   : '<p class="muted">Parents not in the tree yet</p>',
               )
               .join('') + parents.map(({ link }) => `<button class="text-btn" data-unlink="${esc(link.id)}">Unlink these parents</button>`).join('')
-          : '<p class="muted">None yet</p>'
+          : `<p class="muted">None yet · <button class="text-btn inline" data-add="parent">Add a parent</button></p>`
       }
       <h4>Partners</h4>
       ${
@@ -177,7 +208,7 @@ export function renderPanel(el, id, ctx) {
                 personRow(
                   pid,
                   `<select data-status="${esc(union.id)}" aria-label="Relationship with ${esc(shortName(P(pid)))}">${opts(STATUSES, union.status || 'married')}</select>
-                   <input class="since" data-since="${esc(union.id)}" value="${esc(union.since || '')}" placeholder="since" aria-label="Since">
+                   <input class="since" data-since="${esc(union.id)}" value="${esc(union.since || '')}" placeholder="since" aria-label="Together since (year or date)" title="Year, or a full date like 2023-06-14 for anniversaries">
                    <button class="text-btn" data-unpartner="${esc(union.id)}" aria-label="Unlink ${esc(shortName(P(pid)))}">Unlink</button>`,
                 ),
               )
@@ -185,9 +216,9 @@ export function renderPanel(el, id, ctx) {
           : '<p class="muted">None yet</p>'
       }
       <h4>Children</h4>
-      ${kids.length ? kids.map((k) => personRow(k.id, `<span class="tag">${k.type === 'birth' ? '' : esc(k.type)}</span>`)).join('') : '<p class="muted">None yet</p>'}
+      ${kids.length ? kids.map((k) => personRow(k.id, `<span class="tag">${k.type === 'birth' ? '' : esc(k.type)}</span>`)).join('') : `<p class="muted">None yet · <button class="text-btn inline" data-add="child">Add a child</button></p>`}
       <h4>Siblings</h4>
-      ${sibs.length ? sibs.map(([sid, kind]) => personRow(sid, kind === 'half' ? '<span class="tag">half</span>' : '')).join('') : '<p class="muted">None yet</p>'}
+      ${sibs.length ? sibs.map(([sid, kind]) => personRow(sid, kind === 'half' ? '<span class="tag">half</span>' : '')).join('') : `<p class="muted">None yet · <button class="text-btn inline" data-add="sibling">Add a sibling</button></p>`}
     </div>
   </details>
 
@@ -211,7 +242,27 @@ function bind(el, id, ctx) {
         s.people[id][key] = val;
       }, { key: `${id}.${key}` });
       // structural fields need the panel redrawn; text fields only the tree
-      ctx.onChange(key === 'living' || key === 'gender' || key === 'born');
+      ctx.onChange(key === 'living' || key === 'gender' || key === 'relStatus');
+    });
+  });
+  el.querySelectorAll('[data-date]').forEach((f) => {
+    const key = f.dataset.date;
+    const save = () => {
+      const val = readDate(f.parentElement, key);
+      if ((P(id)[key] || '') === val) return;
+      mutate((s) => {
+        s.people[id][key] = val;
+      }, { key: `${id}.${key}` });
+      ctx.onChange(false);
+      refreshSub(el, id);
+    };
+    f.addEventListener('input', save);
+    f.addEventListener('change', (e) => {
+      save();
+      // show the corrected day if it didn't fit the month (31 February → 28)
+      const dd = f.querySelector('.dd');
+      const day = String(P(id)[key] || '').match(/-(\d{2})$/);
+      if (e.target !== dd && day && dd.value && +dd.value !== +day[1]) dd.value = +day[1];
     });
   });
   el.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => ctx.onSelect(b.dataset.goto, true)));
@@ -306,4 +357,20 @@ function shrinkImage(file, max) {
     img.onerror = reject;
     img.src = URL.createObjectURL(file);
   });
+}
+
+/** Updates the header line (birthday, age) without redrawing the panel under the cursor. */
+function refreshSub(el, id) {
+  const p = P(id);
+  const age = p.living !== false ? ageOn(p.born) : null;
+  const bornText = formatDate(p.born);
+  const life = p.living === false ? yearsLabel(p) : bornText ? `b. ${bornText}${age != null && age >= 0 ? ` · age ${age}` : ''}` : '';
+  const text = [life, p.livesIn || p.birthPlace || ''].filter(Boolean).join(' · ');
+  let sub = el.querySelector('.p-title .sub');
+  if (!sub && text) {
+    sub = document.createElement('p');
+    sub.className = 'sub';
+    el.querySelector('.p-title h2').after(sub);
+  }
+  if (sub) sub.textContent = text;
 }

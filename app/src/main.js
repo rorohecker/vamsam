@@ -10,6 +10,8 @@ import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
 import { loadSample } from './sample.js';
+import { dateInputs, readDate, daysUntil, ageOn, dayMonth } from './dates.js';
+import { personStatus } from './panel.js';
 
 const $ = (s) => document.querySelector(s);
 const ui = { selected: null, view: 'everyone', pos: new Map() };
@@ -148,6 +150,7 @@ function renderToolbar() {
 }
 
 async function renderWelcome() {
+  if (!$('#w-born-slot').innerHTML) $('#w-born-slot').innerHTML = dateInputs('born', '', 'Your birthday', { idPrefix: 'w', approxOption: false });
   const trees = await api.listTrees();
   const others = trees.filter((t) => t.id !== tree.id);
   $('#welcome-trees').hidden = !others.length;
@@ -169,6 +172,7 @@ function renderAll() {
   renderPanelNow(sides);
   renderFinder();
   renderToolbar();
+  renderBirthdayBadge();
 }
 
 function select(id, center = false) {
@@ -446,6 +450,82 @@ async function openVersions() {
   };
 }
 
+/* ---------------- birthdays ---------------- */
+
+/** Birthdays (living people) and wedding anniversaries in the next `ahead` days. */
+function upcoming(ahead = 60) {
+  const out = [];
+  for (const p of Object.values(S.people)) {
+    if (p.living === false) continue;
+    const n = daysUntil(p.born);
+    if (n && n.days <= ahead) {
+      const age = ageOn(p.born, new Date(n.year, 11, 31));
+      out.push({ kind: 'birthday', ids: [p.id], days: n.days, date: dayMonth(p.born), turning: age });
+    }
+  }
+  for (const u of Object.values(S.unions)) {
+    if (u.partners.length !== 2 || !['married', 'partnered'].includes(u.status || 'married')) continue;
+    if (u.partners.some((id) => P(id)?.living === false)) continue;
+    const n = daysUntil(u.since);
+    if (n && n.days <= ahead)
+      out.push({ kind: 'anniversary', ids: u.partners, days: n.days, date: dayMonth(u.since), turning: ageOn(u.since, new Date(n.year, 11, 31)) });
+  }
+  return out.sort((a, b) => a.days - b.days);
+}
+
+function renderBirthdayBadge() {
+  const soon = upcoming(14).length;
+  const badge = $('#bday-badge');
+  badge.hidden = !soon;
+  badge.textContent = soon;
+  $('#bday-btn').title = soon ? `${plural(soon, 'birthday or anniversary', 'birthdays and anniversaries')} in the next two weeks` : 'Upcoming birthdays';
+}
+
+function openBirthdays() {
+  const d = $('#bday-dialog');
+  const list = upcoming(90);
+  const self = selfId();
+  const dayText = (n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`);
+  const missing = Object.values(S.people).filter((p) => p.living !== false && daysUntil(p.born) === null).length;
+  d.innerHTML = `
+    <form method="dialog">
+      <h2 id="bday-title">Coming up</h2>
+      <p class="hint">Birthdays and wedding anniversaries in the next three months.</p>
+      <ul class="bday-list">
+        ${
+          list
+            .map((b) => {
+              const names = b.ids.map((id) => esc(fullName(P(id)))).join(' &amp; ');
+              const rel = self && b.kind === 'birthday' ? relate(self, b.ids[0]) : null;
+              const term = b.ids[0] === self ? 'You' : rel ? (L.showTamil !== false && rel.ta?.latin ? rel.ta.latin : rel.en) : '';
+              const what =
+                b.kind === 'birthday'
+                  ? b.turning != null && b.turning > 0
+                    ? `Turns ${b.turning}`
+                    : 'Birthday'
+                  : b.turning > 0
+                    ? `${b.turning} years married`
+                    : 'Anniversary';
+              return `<li class="${b.days === 0 ? 'is-today' : ''}"><button type="button" data-goto="${esc(b.ids[0])}">
+                <span class="bday-when"><b>${dayText(b.days)}</b><small>${esc(b.date)}</small></span>
+                <span class="bday-who"><b>${names}</b><small>${esc([what, term].filter(Boolean).join(' · '))}</small></span>
+              </button></li>`;
+            })
+            .join('') || '<li class="muted">Nothing in the next three months.</li>'
+        }
+      </ul>
+      ${missing ? `<p class="fine">${plural(missing, 'living person has', 'living people have')} no exact birthday yet. Add the day and month in their Details to see them here.</p>` : ''}
+      <div class="actions"><button class="btn primary" value="ok">Done</button></div>
+    </form>`;
+  d.querySelectorAll('[data-goto]').forEach((b) =>
+    b.addEventListener('click', () => {
+      d.close();
+      select(b.dataset.goto, true);
+    }),
+  );
+  d.showModal();
+}
+
 /* ---------------- save / share ---------------- */
 
 async function exportBackup() {
@@ -537,7 +617,7 @@ function searchPeople(q) {
   const self = selfId();
   const rows = Object.values(S.people).map((p) => {
     const rel = self ? relate(self, p.id) : null;
-    const hay = norm([p.given, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin].join(' '));
+    const hay = norm([p.given, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin, personStatus(p.id).label, p.livesIn].join(' '));
     return { p, rel, hay, name: fullName(p) };
   });
   if (!n) return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -680,6 +760,7 @@ $('#tamil-toggle').addEventListener('change', (e) => {
   renderPanelNow();
 });
 $('#tree-switch').addEventListener('click', openTrees);
+$('#bday-btn').addEventListener('click', openBirthdays);
 document.querySelectorAll('.tab').forEach((t) =>
   t.addEventListener('click', () => {
     ui.view = t.dataset.view;
@@ -729,6 +810,7 @@ menu.addEventListener('click', async (e) => {
   if (act === 'import') pickAndImport();
   if (act === 'versions') openVersions();
   if (act === 'whoami') openWhoAmI();
+  if (act === 'bdays') openBirthdays();
   if (act === 'fit') viewport.fit(ui.pos);
   if (act === 'me') centerOnMe();
   if (act === 'help') $('#help-dialog').showModal();
@@ -813,12 +895,13 @@ $('#welcome-form').addEventListener('submit', (e) => {
         given: fd.get('given').trim(),
         family,
         gender: fd.get('gender') === 'other' ? '' : fd.get('gender'),
-        born: fd.get('born').trim(),
+        born: readDate(form, 'born'),
         livesIn: fd.get('livesIn').trim(),
       }),
     );
     setSelf(id);
     form.reset();
+    $('#w-born-slot').innerHTML = dateInputs('born', '', 'Your birthday', { idPrefix: 'w', approxOption: false });
     ui.selected = id;
     renderAll();
     requestAnimationFrame(centerOnMe);
@@ -840,6 +923,13 @@ $('#sample-btn').addEventListener('click', () =>
 $('#welcome-import').addEventListener('click', pickAndImport);
 $('#welcome-trees').addEventListener('click', openTrees);
 
+// The "scroll to zoom" tip goes away once someone has moved the tree, and stays away.
+const hint = $('.hint-line');
+svg.addEventListener('pointerdown', () => {
+  if (!L.hintSeen) setSetting('hintSeen', true);
+  hint.hidden = true;
+}, { once: true });
+
 let fitTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(fitTimer);
@@ -858,6 +948,7 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
     await loadLocal();
     if (L.textSize === undefined && window.innerWidth >= 2200) L.textSize = 1.25; // very large screens
     applyTextSize();
+    if (L.hintSeen) hint.hidden = true;
     statusEl.textContent = savedText;
     const startup = await api.startupFile();
     if (startup) return await importFile(startup);

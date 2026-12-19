@@ -140,7 +140,7 @@ export function drawTree(world, ctx) {
       );
     }
     hits.push(
-      `<circle class="hit" data-id="${esc(id)}" cx="${x}" cy="${y}" r="40" tabindex="0" role="button" aria-label="${esc(shortName(p))}"/>`,
+      `<circle class="hit" data-id="${esc(id)}" cx="${x}" cy="${y}" r="40" tabindex="0" role="button" aria-label="${esc(shortName(p))}"><title>${esc(shortName(p))}</title></circle>`,
     );
     i++;
   }
