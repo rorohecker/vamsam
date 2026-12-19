@@ -291,3 +291,13 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
 .astro .fine { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
 .astro .text-btn { margin-top: 8px; }
 .status-chip { font-family: var(--gothic), 'Segoe UI Symbol', 'Apple Symbols', sans-serif; }
+
+/* ---------- about & updates ---------- */
+.menu-ver { font: 400 11px var(--gothic); color: var(--muted); }
+#about-dialog .brand .wordmark { font-size: 34px; }
+.about-ver { margin: 6px 0 4px !important; font: 700 15px var(--mincho) !important; color: var(--ink-2); }
+.update-box { border: 1px solid var(--line); background: var(--paper); padding: 14px 16px; margin: 14px 0 10px; }
+.update-box p { margin: 0 0 10px !important; font: 500 14px var(--mincho) !important; }
+.update-notes { font: 400 13px/1.5 var(--gothic) !important; color: var(--ink-2); white-space: pre-line; max-height: 140px; overflow-y: auto; }
+.toast { display: flex; align-items: center; gap: 14px; }
+.toast-btn { background: var(--paper); color: var(--ink); border: 0; padding: 6px 12px; cursor: pointer; font: 500 13px var(--gothic); border-radius: 2px; }

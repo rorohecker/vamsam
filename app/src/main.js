@@ -28,13 +28,23 @@ const viewport = makeViewport(svg, world, {
 /* ---------------- small helpers ---------------- */
 
 let toastTimer = null;
-function toast(msg, isError = false) {
+function toast(msg, isError = false, action = null) {
   const t = $('#toast');
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-btn';
+    b.textContent = action.label;
+    b.onclick = () => {
+      t.hidden = true;
+      action.run();
+    };
+    t.append(b);
+  }
   t.classList.toggle('is-error', isError);
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), isError ? 7000 : 3500);
+  toastTimer = setTimeout(() => (t.hidden = true), action ? 15000 : isError ? 7000 : 3500);
 }
 
 /** Runs an async action, turning any failure into a readable message. */
@@ -534,6 +544,95 @@ function openBirthdays() {
   d.showModal();
 }
 
+/* ---------------- version + updates ---------------- */
+
+let appVersion = 'web preview';
+let pendingUpdate = null; // an update found but not yet installed
+const canUpdate = () => isDesktop && !!T.updater?.check;
+
+async function checkForUpdate() {
+  if (!canUpdate()) return null;
+  pendingUpdate = await T.updater.check();
+  return pendingUpdate;
+}
+
+async function installUpdate(statusEl) {
+  const u = pendingUpdate;
+  if (!u) return;
+  await flush();
+  let total = 0;
+  let got = 0;
+  await u.downloadAndInstall((ev) => {
+    if (ev.event === 'Started') total = ev.data.contentLength || 0;
+    if (ev.event === 'Progress') got += ev.data.chunkLength;
+    if (statusEl)
+      statusEl.textContent =
+        ev.event === 'Finished' ? 'Installing… Vamsam will restart.' : total ? `Downloading… ${Math.round((got / total) * 100)}%` : 'Downloading…';
+  });
+  await T.process.relaunch();
+}
+
+function openAbout() {
+  const d = $('#about-dialog');
+  const auto = L.autoUpdate !== false;
+  d.innerHTML = `
+    <form method="dialog">
+      <div class="brand"><span class="wordmark">Vamsam</span><span class="seal-mini" aria-hidden="true">V</span></div>
+      <p class="about-ver" id="about-title">Version ${esc(appVersion)}</p>
+      <p class="hint">A family tree that stays on your computer. Free and open source (MIT licence).</p>
+      ${
+        canUpdate()
+          ? `<div class="update-box">
+              <p id="update-status">${pendingUpdate ? `Version ${esc(pendingUpdate.version)} is ready to install.` : 'Check whether a newer version is out.'}</p>
+              ${pendingUpdate?.body ? `<p class="update-notes">${esc(pendingUpdate.body)}</p>` : ''}
+              <button type="button" class="btn${pendingUpdate ? ' primary' : ''}" id="update-btn">${pendingUpdate ? `Update to ${esc(pendingUpdate.version)}` : 'Check for updates'}</button>
+            </div>
+            <label class="radio"><input type="checkbox" id="auto-update"${auto ? ' checked' : ''}> Check for updates when Vamsam opens</label>
+            <p class="fine">Updates come from the project’s GitHub page and are checked against a signature before installing. Your family trees are kept.</p>`
+          : '<p class="fine">Updates are available in the desktop app.</p>'
+      }
+      <div class="actions"><button class="btn" value="ok">Close</button></div>
+    </form>`;
+  const btn = d.querySelector('#update-btn');
+  const status = d.querySelector('#update-status');
+  btn?.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      if (pendingUpdate) {
+        await installUpdate(status);
+      } else {
+        status.textContent = 'Checking…';
+        const u = await checkForUpdate();
+        if (u) openAbout(); // redraw with the update details
+        else status.textContent = `You have the latest version (${appVersion}).`;
+      }
+    } catch (e) {
+      console.error(e);
+      const msg = String(e?.message || e);
+      status.textContent = /release JSON|404/i.test(msg)
+        ? `No update has been published yet. You have version ${appVersion}.`
+        : `Couldn’t ${pendingUpdate ? 'install the update' : 'check for updates'}. Are you online? (${msg})`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  d.querySelector('#auto-update')?.addEventListener('change', (e) => setSetting('autoUpdate', e.target.checked));
+  if (!d.open) d.showModal();
+}
+
+/** Quietly looks for an update a few seconds after start, and offers it if there is one. */
+function autoCheckSoon() {
+  if (!canUpdate() || L.autoUpdate === false) return;
+  setTimeout(async () => {
+    try {
+      const u = await checkForUpdate();
+      if (u) toast(`Vamsam ${u.version} is available.`, false, { label: 'See update', run: openAbout });
+    } catch (e) {
+      console.warn('update check failed', e); // offline is normal; say nothing
+    }
+  }, 4000);
+}
+
 /* ---------------- save / share ---------------- */
 
 async function exportBackup() {
@@ -822,6 +921,7 @@ menu.addEventListener('click', async (e) => {
   if (act === 'fit') viewport.fit(ui.pos);
   if (act === 'me') centerOnMe();
   if (act === 'help') $('#help-dialog').showModal();
+  if (act === 'about') openAbout();
 });
 
 document.addEventListener('keydown', (e) => {
@@ -954,6 +1054,9 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
 (async () => {
   try {
     await loadLocal();
+    if (isDesktop) appVersion = await T.app.getVersion();
+    $('#menu-ver').textContent = appVersion === 'web preview' ? '' : `v${appVersion}`;
+    autoCheckSoon();
     if (L.textSize === undefined && window.innerWidth >= 2200) L.textSize = 1.25; // very large screens
     applyTextSize();
     if (L.hintSeen) hint.hidden = true;

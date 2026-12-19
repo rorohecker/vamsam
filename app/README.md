@@ -46,6 +46,20 @@ unsigned, so see [../INSTALL.md](../INSTALL.md) for the one-time warning steps t
 
 Run the storage tests with `cargo test` in `app/src-tauri`.
 
+## Releasing an update
+
+Installed apps check `releases/latest/download/latest.json` on GitHub (⋯ → About & updates, and
+quietly at start-up). To ship a new version:
+
+1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit.
+2. `git tag v<version>` and `git push origin v<version>`. The **Installers** workflow builds Windows
+   and Mac, signs the update files and publishes the release.
+
+Updates are signed with a free key (not a paid certificate). The private key lives outside the repo
+at `%USERPROFILE%/.tauri/vamsam-updater.key` and as the repo secret `TAURI_SIGNING_PRIVATE_KEY`.
+**Back it up:** if it's lost, installed copies can't accept updates and everyone has to reinstall
+by hand. Local signed builds need `TAURI_SIGNING_PRIVATE_KEY` set to that path.
+
 ## Where the data lives
 
 `%APPDATA%/app.vamsam.familytree/` on Windows (`~/Library/Application Support/app.vamsam.familytree/` on Mac):

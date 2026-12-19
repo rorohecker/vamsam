@@ -204,6 +204,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
             let root = app.path().app_data_dir()?;
             let store = Store::new(root)?;
             app.manage(App { store, cur: Mutex::new(None) });

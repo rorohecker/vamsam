@@ -11,3 +11,6 @@ Thumbs.db
 
 # per-machine build settings (e.g. keeping build output out of OneDrive)
 app/src-tauri/.cargo/
+
+# local copies of built installers
+dist/
