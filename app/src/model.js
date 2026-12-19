@@ -520,8 +520,18 @@ export function fatherMother(id) {
 export function familySide(id, which) {
   const { father, mother } = fatherMother(id);
   const par = which === 'dad' ? father : mother;
-  const out = new Set(descendantsOf([id, ...siblingsOf(id).keys()]));
-  if (par) for (const x of descendantsOf([...ancestorsOf(par)])) out.add(x);
+  const out = new Set(descendantsOf([id, ...siblingsOf(id).keys(), ...coChildren(id)]));
+  if (par) {
+    // every ancestor on that side, and each one's brothers and sisters (also when their parents
+    // aren't in the tree), then all their descendants: great-uncles, aunts, cousins…
+    const roots = new Set();
+    for (const a of ancestorsOf(par)) {
+      roots.add(a);
+      for (const s of siblingsOf(a).keys()) roots.add(s);
+      for (const s of coChildren(a)) roots.add(s);
+    }
+    for (const x of descendantsOf([...roots])) out.add(x);
+  }
   for (const x of [...out]) for (const p of partnersOf(x)) out.add(p.id);
   return { people: out, parent: par || null };
 }

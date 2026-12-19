@@ -29,7 +29,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
 .tree-switch { background: none; border: 1px solid transparent; border-radius: 2px; padding: 4px 8px 4px 4px; cursor: pointer; flex: 0 0 auto; min-width: 0; max-width: 280px; height: 44px; }
 .tree-switch:hover { border-color: var(--line); background: var(--paper-2); }
-.tree-name { font: 700 19px/1.1 var(--mincho); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tree-name { font: 700 19px/1.45 var(--mincho); padding-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .wordmark { font: 700 26px/1 var(--mincho); letter-spacing: .04em; }
 .seal-mini { width: 24px; height: 24px; background: var(--seal); color: #f7f1e6; display: grid; place-items: center; font: 700 12px var(--mincho); transform: rotate(-4deg); border-radius: 2px; }
 .views { display: flex; gap: 18px; }
