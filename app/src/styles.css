@@ -280,6 +280,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
 
 /* ---------- birthdays ---------- */
 .bday-btn { position: relative; }
+.bday-btn.has-today svg { color: var(--seal); }
 .badge { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--seal); color: #f7f1e6; font: 700 10px/16px var(--gothic); text-align: center; }
 .bday-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); max-height: min(52vh, 420px); overflow-y: auto; }
 .bday-list li { border-bottom: 1px solid var(--line); }

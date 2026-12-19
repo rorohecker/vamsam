@@ -25,7 +25,7 @@ function arc(x, y, r, a0, sweep) {
 }
 
 /** Colours for the selected person's close family, and for the path from them to you. */
-export const REL = { parents: '#3F7A4C', siblings: '#C2841A', children: '#7B4A8E', path: SEAL };
+export const REL = { parents: '#3F7A4C', siblings: '#C2841A', children: '#7B4A8E', aunts: '#1E7F86', path: SEAL };
 
 /**
  * ctx: { pos: Map, selfId, selectedId, path: [ids], sides: Map,
@@ -34,15 +34,15 @@ export const REL = { parents: '#3F7A4C', siblings: '#C2841A', children: '#7B4A8E
  */
 export function drawTree(world, ctx) {
   const { pos, selfId, selectedId, sides } = ctx;
-  const rel = ctx.rel || { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set() };
+  const rel = { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set(), aunts: new Set(), ...ctx.rel };
   const onPath = new Set(ctx.path || []);
   const pathOn = onPath.size > 1;
   // anyone selected: their close family and the path to you stay bright, the rest fades
   // (when it's you, nothing fades: the tree opens on you and should read as a whole)
   const focus = !!selectedId && selectedId !== selfId && pos.has(selectedId);
-  const near = new Set([selectedId, selfId, ...onPath, ...rel.parents, ...rel.siblings, ...rel.children, ...rel.partners]);
+  const near = new Set([selectedId, selfId, ...onPath, ...rel.parents, ...rel.siblings, ...rel.children, ...rel.partners, ...rel.aunts]);
   const side = (id) => sides.get(id) || 'in';
-  const relColor = (id) => (rel.parents.has(id) ? REL.parents : rel.siblings.has(id) ? REL.siblings : rel.children.has(id) ? REL.children : null);
+  const relColor = (id) => (rel.parents.has(id) ? REL.parents : rel.siblings.has(id) ? REL.siblings : rel.children.has(id) ? REL.children : rel.aunts.has(id) ? REL.aunts : null);
   const FADE = 0.3;
 
   const edges = [];

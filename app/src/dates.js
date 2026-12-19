@@ -7,6 +7,9 @@ export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', '
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
 
 /** → { y, m, d, approx } with missing parts null. */
+export function isApprox(s) {
+  return !!parseAny(s).approx;
+}
 export function parseDate(s) {
   const str = String(s || '').trim();
   const approx = /^(c\.?|ca\.?|about|abt\.?|~)\s*/i.test(str);

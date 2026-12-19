@@ -414,6 +414,26 @@ export const descendantsOf = (roots) =>
   walk(roots, (c) => childrenOf(c).filter((x) => x.type !== 'step').map((x) => x.id));
 
 /** Which side of the family each person is on, relative to you: p (father's), m (mother's), c (you & siblings), in (married in). */
+/** Everyone on one parent's side: their ancestors, each ancestor's brothers and sisters (also when
+ *  those siblings are linked without parents), and all of their descendants. */
+export function sideOf(par) {
+  if (!par || !S.people[par]) return new Set();
+  const roots = new Set();
+  for (const a of ancestorsOf(par)) {
+    roots.add(a);
+    for (const s of siblingsOf(a).keys()) roots.add(s);
+    for (const s of coChildren(a)) roots.add(s);
+  }
+  return descendantsOf([...roots]);
+}
+/** The parents' brothers and sisters (aunts and uncles by blood). */
+export function auntsUnclesOf(id) {
+  const out = new Set();
+  for (const p of parentsOf(id).filter((x) => x.type !== 'step'))
+    for (const s of [...siblingsOf(p.id).keys(), ...coChildren(p.id)]) out.add(s);
+  return out;
+}
+
 export function computeSides(selfId) {
   const side = new Map();
   if (!selfId || !S.people[selfId]) return side;
@@ -422,9 +442,9 @@ export function computeSides(selfId) {
   let mother = ps.find((id) => P(id)?.gender === 'female');
   if (!father) father = ps.find((id) => id !== mother);
   if (!mother) mother = ps.find((id) => id !== father);
-  const core = descendantsOf([selfId, ...siblingsOf(selfId).keys()]);
-  const pat = father ? descendantsOf([...ancestorsOf(father)]) : new Set();
-  const mat = mother ? descendantsOf([...ancestorsOf(mother)]) : new Set();
+  const core = descendantsOf([selfId, ...siblingsOf(selfId).keys(), ...coChildren(selfId)]);
+  const pat = sideOf(father);
+  const mat = sideOf(mother);
   for (const id of ids()) {
     side.set(id, core.has(id) ? 'c' : pat.has(id) ? 'p' : mat.has(id) ? 'm' : 'in');
   }
@@ -521,17 +541,7 @@ export function familySide(id, which) {
   const { father, mother } = fatherMother(id);
   const par = which === 'dad' ? father : mother;
   const out = new Set(descendantsOf([id, ...siblingsOf(id).keys(), ...coChildren(id)]));
-  if (par) {
-    // every ancestor on that side, and each one's brothers and sisters (also when their parents
-    // aren't in the tree), then all their descendants: great-uncles, aunts, cousins…
-    const roots = new Set();
-    for (const a of ancestorsOf(par)) {
-      roots.add(a);
-      for (const s of siblingsOf(a).keys()) roots.add(s);
-      for (const s of coChildren(a)) roots.add(s);
-    }
-    for (const x of descendantsOf([...roots])) out.add(x);
-  }
+  for (const x of sideOf(par)) out.add(x); // great-uncles, aunts, cousins…
   for (const x of [...out]) for (const p of partnersOf(x)) out.add(p.id);
   return { people: out, parent: par || null };
 }

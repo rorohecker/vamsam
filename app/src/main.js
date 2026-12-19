@@ -1,6 +1,6 @@
 import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
-  undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, ancestorsOf, descendantsOf,
+  undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, auntsUnclesOf, ancestorsOf, descendantsOf,
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
   loneParentFixes, applyParentFixes, familySide, fatherMother,
 } from './model.js';
@@ -12,7 +12,7 @@ import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
 import { loadSample } from './sample.js';
-import { dateInputs, readDate, daysUntil, ageOn, dayMonth } from './dates.js';
+import { dateInputs, readDate, daysUntil, ageOn, dayMonth, isApprox } from './dates.js';
 import { personStatus, starBirthday, starNames } from './panel.js';
 import { NAKSHATRAS } from './astro.js';
 import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './tamilkb.js';
@@ -141,13 +141,14 @@ function renderTree() {
 
 /** The selected person's parents, brothers and sisters, children and partners. */
 function closeFamily(id) {
-  const none = { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set() };
+  const none = { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set(), aunts: new Set() };
   if (!id || !P(id)) return none;
   return {
     parents: new Set(parentsOf(id).filter((x) => x.type !== 'step').map((x) => x.id)),
     siblings: new Set([...siblingsOf(id).keys(), ...coChildren(id)]),
     children: new Set(childrenOf(id).map((x) => x.id)),
     partners: new Set(partnersOf(id).map((x) => x.id)),
+    aunts: auntsUnclesOf(id),
   };
 }
 
@@ -160,6 +161,7 @@ function renderRelKey(close, hasPath) {
     [REL.parents, n(close.parents), 'parent', 'parents'],
     [REL.siblings, n(close.siblings), 'brother or sister', 'brothers & sisters'],
     [REL.children, n(close.children), 'child', 'children'],
+    [REL.aunts, n(close.aunts), 'aunt or uncle', 'aunts & uncles'],
   ].filter((b) => b[1]);
   if (!p || (!bits.length && !hasPath)) {
     el.hidden = true;
@@ -330,6 +332,7 @@ async function show(id, { ask = true } = {}) {
   if (tree.newer) newerNotice(tree.newer);
   else if (ask && !selfId() && Object.keys(S.people).length && !(L.skipWhoAmI || {})[id]) openWhoAmI(true);
   else if (ask) offerParentFixes(true);
+  setTimeout(greetToday, 1500);
 }
 
 /**
@@ -859,7 +862,7 @@ function upcoming(ahead = 60) {
     const n = daysUntil(p.born);
     if (n && n.days <= ahead) {
       const age = ageOn(p.born, new Date(n.year, 11, 31));
-      out.push({ kind: 'birthday', ids: [p.id], days: n.days, date: dayMonth(p.born), turning: age });
+      out.push({ kind: 'birthday', ids: [p.id], days: n.days, date: dayMonth(p.born), turning: age, approx: isApprox(p.born) });
     }
   }
   for (const p of Object.values(S.people)) {
@@ -874,16 +877,56 @@ function upcoming(ahead = 60) {
     if (n && n.days <= ahead)
       out.push({ kind: 'anniversary', ids: u.partners, days: n.days, date: dayMonth(u.since), turning: ageOn(u.since, new Date(n.year, 11, 31)) });
   }
+  const t0 = new Date();
+  for (const b of out) {
+    // one key per occasion (who, what, which day), so "seen" is remembered until the next one
+    const on = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + b.days);
+    b.key = `${b.kind}:${b.ids.join('+')}:${on.getFullYear()}-${on.getMonth() + 1}-${on.getDate()}`;
+  }
   return out.sort((a, b) => a.days - b.days);
 }
 
+/** The red number counts occasions in the next two weeks that you haven't looked at yet. */
+const seenBdays = () => new Set(((L.bdaySeen || {})[tree.id]) || []);
 function renderBirthdayBadge() {
-  const soon = upcoming(14).length;
+  const soon = upcoming(14);
+  const seen = seenBdays();
+  const fresh = soon.filter((b) => !seen.has(b.key)).length;
   const badge = $('#bday-badge');
-  badge.hidden = !soon;
-  badge.textContent = soon;
-  $('#bday-btn').title = soon ? `${plural(soon, 'birthday or anniversary', 'birthdays and anniversaries')} in the next two weeks` : 'Upcoming birthdays';
+  badge.hidden = !fresh;
+  badge.textContent = fresh;
+  const today = soon.filter((b) => b.days === 0).length;
+  $('#bday-btn').title = soon.length
+    ? `${plural(soon.length, 'birthday or anniversary', 'birthdays and anniversaries')} in the next two weeks${today ? ` (${today} today)` : ''}`
+    : 'Upcoming birthdays';
+  $('#bday-btn').classList.toggle('has-today', !!today);
 }
+function markBirthdaysSeen() {
+  if (!tree) return;
+  const keep = upcoming(14).map((b) => b.key); // older keys drop off by themselves
+  setSetting('bdaySeen', { ...(L.bdaySeen || {}), [tree.id]: keep });
+  renderBirthdayBadge();
+}
+/** Once a day per tree: a note when it's someone's birthday or anniversary today. */
+function greetToday() {
+  if (!tree) return;
+  const today = upcoming(0).filter((b) => b.days === 0);
+  const stamp = new Date().toDateString();
+  if (!today.length || (L.bdayGreeted || {})[tree.id] === stamp) return;
+  setSetting('bdayGreeted', { ...(L.bdayGreeted || {}), [tree.id]: stamp });
+  const b = today[0];
+  const who = b.ids.map((id) => shortName(P(id))).join(' & ');
+  const what = b.kind === 'anniversary' ? 'wedding anniversary' : b.kind === 'star' ? 'star birthday' : 'birthday';
+  toast(`Today: ${who}’s ${what}${today.length > 1 ? ` (+${today.length - 1} more)` : ''}`, false, { label: 'See', run: openBirthdays });
+}
+// the date changes while the app is open: refresh at midnight
+(function atMidnight() {
+  const n = new Date();
+  setTimeout(() => {
+    if (tree) renderBirthdayBadge(), greetToday();
+    atMidnight();
+  }, new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 5) - n);
+})();
 
 function openBirthdays() {
   const d = $('#bday-dialog');
@@ -906,7 +949,9 @@ function openBirthdays() {
                 b.kind === 'star'
                   ? `Star birthday · ${b.star}`
                   : b.kind === 'birthday'
-                  ? b.turning != null && b.turning > 0
+                  ? b.approx
+                    ? 'Birthday (date not exact)'
+                    : b.turning != null && b.turning > 0
                     ? `Turns ${b.turning}`
                     : 'Birthday'
                   : b.turning > 0
@@ -930,6 +975,7 @@ function openBirthdays() {
     }),
   );
   d.showModal();
+  markBirthdaysSeen();
 }
 
 /* ---------------- version + updates ---------------- */
