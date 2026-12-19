@@ -1,0 +1,13 @@
+# Rust / Tauri build output (also redirected outside OneDrive)
+target/
+app/src-tauri/target/
+app/src-tauri/gen/schemas/
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+# local Claude settings
+.claude/settings.local.json
+
+# per-machine build settings (e.g. keeping build output out of OneDrive)
+app/src-tauri/.cargo/

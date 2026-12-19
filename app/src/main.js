@@ -1,0 +1,876 @@
+import {
+  S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
+  undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, ancestorsOf, descendantsOf,
+  partnersOf, newPerson,
+} from './model.js';
+import { api, isDesktop } from './store.js';
+import { computeLayout } from './layout.js';
+import { drawTree, makeViewport, esc } from './tree.js';
+import { renderPanel } from './panel.js';
+import { relate } from './kinship.js';
+import { openAdd } from './add.js';
+import { loadSample } from './sample.js';
+
+const $ = (s) => document.querySelector(s);
+const ui = { selected: null, view: 'everyone', pos: new Map() };
+const T = window.__TAURI__;
+
+const svg = $('#tree');
+const world = $('#world');
+const viewport = makeViewport(svg, world, {
+  onTap: (id) => select(id),
+  onDoubleTap: (id) => select(id, true),
+});
+
+/* ---------------- small helpers ---------------- */
+
+let toastTimer = null;
+function toast(msg, isError = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.toggle('is-error', isError);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), isError ? 7000 : 3500);
+}
+
+/** Runs an async action, turning any failure into a readable message. */
+async function safely(fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(e);
+    toast(String(e?.message || e || 'Something went wrong.'), true);
+  }
+}
+
+function confirmBox(message, okLabel = 'OK', danger = true) {
+  const d = $('#confirm-dialog');
+  $('#confirm-text').textContent = message;
+  const ok = $('#confirm-ok');
+  ok.textContent = okLabel;
+  ok.classList.toggle('danger-fill', danger);
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((res) => d.addEventListener('close', () => res(d.returnValue === 'ok'), { once: true }));
+}
+
+function promptBox(title, label, value = '', okLabel = 'OK') {
+  const d = $('#prompt-dialog');
+  $('#prompt-title').textContent = title;
+  $('#prompt-label').textContent = label;
+  $('#prompt-ok').textContent = okLabel;
+  const inp = $('#prompt-input');
+  inp.value = value;
+  d.returnValue = '';
+  d.showModal();
+  inp.select();
+  return new Promise((res) =>
+    d.addEventListener('close', () => res(d.returnValue === 'ok' && inp.value.trim() ? inp.value.trim() : null), { once: true }),
+  );
+}
+
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+function ago(ms) {
+  if (!ms) return 'never changed';
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return plural(Math.round(s / 3600), 'hour') + ' ago';
+  if (s < 86400 * 7) return plural(Math.round(s / 86400), 'day') + ' ago';
+  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+const when = (ms) =>
+  new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/* ---------------- rendering ---------------- */
+
+function visibleSet() {
+  const all = new Set(Object.keys(S.people));
+  const sel = ui.selected;
+  if (!sel || !P(sel) || ui.view === 'everyone') return all;
+  const base = ui.view === 'ancestors' ? ancestorsOf(sel) : descendantsOf([sel]);
+  const out = new Set(base);
+  for (const id of base) for (const p of partnersOf(id)) if (ui.view === 'descendants' || base.has(p.id)) out.add(p.id);
+  return out;
+}
+
+function renderTree() {
+  const self = selfId();
+  const vis = visibleSet();
+  ui.pos = computeLayout(vis, self && vis.has(self) ? self : ui.selected);
+  const sides = computeSides(self);
+  const rel = self && ui.selected ? relate(self, ui.selected) : null;
+  drawTree(world, { pos: ui.pos, selfId: self, selectedId: ui.selected, path: rel?.path || [], sides });
+  return sides;
+}
+
+function renderPanelNow(sides = computeSides(selfId())) {
+  renderPanel($('#panel'), ui.selected, {
+    selfId: selfId(),
+    showTamil: L.showTamil !== false,
+    sides,
+    onChange: (structural) => {
+      const s = renderTree();
+      renderFinder();
+      if (structural) renderPanelNow(s);
+    },
+    onSelect: (id, center) => select(id, center),
+    onAdd: addRelative,
+    onRemoved: () => {
+      ui.selected = selfId();
+      renderAll();
+    },
+    onWhoAmI: () => openWhoAmI(),
+    confirm: confirmBox,
+  });
+}
+
+function renderFinder() {
+  const inp = $('#finder');
+  if (document.activeElement !== inp) inp.value = P(ui.selected) ? fullName(P(ui.selected)) : '';
+  $('#finder-suffix').textContent = selfId() ? 'related to you?' : '';
+  $('#finder-prefix').textContent = selfId() ? 'How is' : 'Find';
+}
+
+function renderToolbar() {
+  $('#undo').disabled = !canUndo();
+  $('#redo').disabled = !canRedo();
+  $('#tamil-toggle').checked = L.showTamil !== false;
+  $('#tree-name').textContent = tree.name || 'Family tree';
+  document.title = tree.name ? `${tree.name} — Vamsam` : 'Vamsam';
+  document.querySelectorAll('.tab').forEach((t) => {
+    const on = t.dataset.view === ui.view;
+    t.classList.toggle('is-active', on);
+    t.setAttribute('aria-pressed', on);
+  });
+}
+
+async function renderWelcome() {
+  const trees = await api.listTrees();
+  const others = trees.filter((t) => t.id !== tree.id);
+  $('#welcome-trees').hidden = !others.length;
+  $('#welcome-lede').textContent = tree.id
+    ? `Start “${tree.name}” by adding yourself. Then add parents, siblings, partners and children.`
+    : 'Your family tree grows out from you. Start with yourself, then add parents, siblings, partners and children.';
+}
+
+function renderAll() {
+  const empty = !Object.keys(S.people).length;
+  $('#shell').hidden = empty;
+  $('#welcome').hidden = !empty;
+  if (empty) {
+    renderWelcome();
+    return;
+  }
+  if (!P(ui.selected)) ui.selected = selfId() || Object.keys(S.people)[0];
+  const sides = renderTree();
+  renderPanelNow(sides);
+  renderFinder();
+  renderToolbar();
+}
+
+function select(id, center = false) {
+  if (!P(id)) return;
+  ui.selected = id;
+  renderAll();
+  if (center) {
+    const p = ui.pos.get(id);
+    if (p) viewport.centerOn(p.x, p.y);
+  }
+}
+
+function centerOnMe() {
+  const id = selfId() || ui.selected;
+  const p = ui.pos.get(id);
+  if (p) viewport.centerOn(p.x, p.y, Math.max(viewport.k, 0.8));
+}
+
+/** Waits for the layout to settle, then frames the tree. */
+function fitSoon() {
+  setTimeout(() => viewport.fit(ui.pos), 60);
+}
+
+/* ---------------- opening trees ---------------- */
+
+async function show(id, { ask = true } = {}) {
+  await openTree(id);
+  ui.selected = selfId();
+  ui.view = 'everyone';
+  renderAll();
+  fitSoon();
+  if (ask && !selfId() && Object.keys(S.people).length && !(L.skipWhoAmI || {})[id]) openWhoAmI(true);
+}
+
+async function importFile(path) {
+  const before = await api.listTrees();
+  const id = await api.importPath(path);
+  const info = (await api.listTrees()).find((t) => t.id === id);
+  if (info && before.some((t) => t.uid && t.uid === info.uid)) {
+    // Same family tree as one we already have. Merging comes later; keep them apart for now.
+    await api.renameTree(id, `${info.name} (from file, ${new Date().toLocaleDateString()})`);
+  }
+  await show(id);
+  toast(`Opened “${tree.name}” · ${plural(Object.keys(S.people).length, 'person', 'people')}`);
+}
+
+async function pickAndImport() {
+  const file = await api.pickFile();
+  if (file) await safely(() => importFile(file));
+}
+
+/* ---------------- trees dialog ---------------- */
+
+async function openTrees() {
+  const d = $('#trees-dialog');
+  const draw = async () => {
+    const trees = await api.listTrees();
+    d.innerHTML = `
+      <h2 id="trees-title">Your family trees</h2>
+      <p class="hint">Each tree is saved separately on this computer.</p>
+      <ul class="tree-list">
+        ${
+          trees
+            .map(
+              (t) => `<li class="${t.id === tree.id ? 'is-current' : ''}" data-id="${esc(t.id)}">
+            <button class="tree-open" data-t="open">
+              <b>${esc(t.name)}</b>
+              <span>${plural(t.people, 'person', 'people')} · changed ${ago(t.updated)}${t.id === tree.id ? ' · <em>open now</em>' : ''}</span>
+            </button>
+            <div class="tree-acts">
+              <button class="text-btn" data-t="rename">Rename</button>
+              <button class="text-btn" data-t="dup">Duplicate</button>
+              <button class="text-btn danger" data-t="del">Delete</button>
+            </div>
+          </li>`,
+            )
+            .join('') || '<li class="muted">No trees yet.</li>'
+        }
+      </ul>
+      <div class="actions spread">
+        <div class="left">
+          <button class="btn" data-t="new">New tree</button>
+          <button class="btn" data-t="import">Open a family file…</button>
+        </div>
+        <button class="btn primary" data-t="close">Close</button>
+      </div>`;
+  };
+  await draw();
+  if (!d.open) d.showModal();
+  d.onclick = async (e) => {
+    if (e.target === d) return d.close(); // backdrop click
+    const btn = e.target.closest('[data-t]');
+    if (!btn) return;
+    const act = btn.dataset.t;
+    const id = btn.closest('li')?.dataset.id;
+    const info = id && (await api.listTrees()).find((t) => t.id === id);
+    if (act === 'close') d.close();
+    if (act === 'open') {
+      d.close();
+      if (id !== tree.id) await safely(() => show(id));
+    }
+    if (act === 'new') {
+      const name = await promptBox('New family tree', 'Name', '', 'Create');
+      if (!name) return;
+      await safely(async () => {
+        const nid = await api.createTree(name);
+        d.close();
+        await show(nid, { ask: false });
+      });
+    }
+    if (act === 'import') {
+      d.close();
+      await pickAndImport();
+    }
+    if (act === 'rename') {
+      const name = await promptBox('Rename tree', 'Name', info.name, 'Rename');
+      if (!name) return;
+      await safely(async () => {
+        await api.renameTree(id, name);
+        if (id === tree.id) tree.name = name;
+        renderToolbar();
+        await draw();
+      });
+    }
+    if (act === 'dup') {
+      await safely(async () => {
+        if (id === tree.id) await flush();
+        const nid = await api.duplicateTree(id, `${info.name} (copy)`);
+        // you are the same person in the copy
+        if (L.selfByTree[id]) {
+          L.selfByTree[nid] = L.selfByTree[id];
+          setSetting('selfByTree', L.selfByTree);
+        }
+        await draw();
+        toast(`Made a copy: “${info.name} (copy)”`);
+      });
+    }
+    if (act === 'del') {
+      const ok = await confirmBox(
+        `Delete “${info.name}” (${plural(info.people, 'person', 'people')})? It’s moved to Vamsam’s trash folder, not destroyed, but it won’t appear here any more.`,
+        'Delete tree',
+      );
+      if (!ok) return;
+      await safely(async () => {
+        await api.trashTree(id);
+        delete L.selfByTree[id];
+        setSetting('selfByTree', L.selfByTree);
+        if (id === tree.id) {
+          const rest = await api.listTrees();
+          closeTree();
+          if (rest.length) await show(rest[0].id);
+          else renderAll();
+        }
+        await draw();
+      });
+    }
+  };
+}
+
+/* ---------------- who am I ---------------- */
+
+function openWhoAmI(firstTime = false) {
+  const d = $('#whoami-dialog');
+  const cur = selfId();
+  const people = Object.values(S.people).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  d.innerHTML = `
+    <form method="dialog">
+      <h2 id="whoami-title">Who are you in this tree?</h2>
+      <p class="hint">${firstTime ? 'This tree came from a file. ' : ''}Vamsam uses this to work out what you call everyone. It’s remembered on this computer only, so everyone sharing the file can be themselves.</p>
+      <div class="fld"><label for="who-q">Search</label><input id="who-q" autocomplete="off" placeholder="Type a name"></div>
+      <div class="who-list" role="radiogroup" aria-label="People in this tree">
+        ${people
+          .map(
+            (p) => `<label class="who-row"><input type="radio" name="who" value="${esc(p.id)}"${p.id === cur ? ' checked' : ''}>
+            <span><b>${esc(fullName(p))}</b> <small>${esc(yearsLabel(p))}</small></span></label>`,
+          )
+          .join('')}
+      </div>
+      <div class="actions spread">
+        <button class="text-btn" value="none">I’m not in this tree</button>
+        <div class="left">
+          <button class="btn" value="cancel">Cancel</button>
+          <button class="btn primary" value="ok">This is me</button>
+        </div>
+      </div>
+    </form>`;
+  const q = d.querySelector('#who-q');
+  q.addEventListener('input', () => {
+    const n = norm(q.value);
+    d.querySelectorAll('.who-row').forEach((r) => (r.hidden = !!n && !norm(r.textContent).includes(n)));
+  });
+  q.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const first = [...d.querySelectorAll('.who-row')].find((r) => !r.hidden)?.querySelector('input');
+    if (first) first.checked = true;
+  });
+  d.returnValue = '';
+  d.showModal();
+  q.focus();
+  d.addEventListener(
+    'close',
+    () => {
+      const v = d.returnValue;
+      if (v === 'ok') {
+        const picked = d.querySelector('input[name=who]:checked')?.value;
+        if (picked) {
+          setSelf(picked);
+          ui.selected = picked;
+          renderAll();
+          centerOnMe();
+        }
+      } else if (v === 'none') {
+        setSelf(null);
+        L.skipWhoAmI = { ...(L.skipWhoAmI || {}), [tree.id]: true };
+        setSetting('skipWhoAmI', L.skipWhoAmI);
+        renderAll();
+      }
+    },
+    { once: true },
+  );
+}
+
+/* ---------------- versions ---------------- */
+
+const KIND = { manual: 'Saved by you', auto: 'Automatic (when opened)', 'before-restore': 'Before a restore' };
+
+async function openVersions() {
+  const d = $('#versions-dialog');
+  const draw = async () => {
+    const vs = await api.listVersions();
+    d.innerHTML = `
+      <h2 id="versions-title">Saved versions</h2>
+      <p class="hint">Vamsam keeps the 3 most recent full copies of this tree, separate from undo. One is made automatically when you open the tree (at most once an hour). Restoring keeps your current tree as a version, so you can switch back.</p>
+      <ul class="version-list">
+        ${
+          vs
+            .map(
+              (v) => `<li><div><b>${esc(when(v.ts))}</b><span>${esc(KIND[v.kind] || v.kind)} · ${plural(v.people, 'person', 'people')}</span></div>
+              <button class="btn" data-v="${esc(v.id)}">Restore</button></li>`,
+            )
+            .join('') || '<li class="muted">No versions yet.</li>'
+        }
+      </ul>
+      <div class="actions spread">
+        <button class="btn" data-act="save">Save a version now</button>
+        <button class="btn primary" data-act="close">Close</button>
+      </div>`;
+  };
+  await safely(draw);
+  if (!d.open) d.showModal();
+  d.onclick = async (e) => {
+    if (e.target === d) return d.close();
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    const vid = e.target.closest('[data-v]')?.dataset.v;
+    if (act === 'close') d.close();
+    if (act === 'save')
+      await safely(async () => {
+        await flush();
+        await api.saveVersion();
+        await draw();
+        toast('Version saved');
+      });
+    if (vid) {
+      const ok = await confirmBox('Replace the tree with this version? Your current tree is kept as a version first.', 'Restore', false);
+      if (!ok) return;
+      await safely(async () => {
+        await flush();
+        await api.restoreVersion(vid);
+        d.close();
+        await show(tree.id, { ask: false });
+        toast('Version restored');
+      });
+    }
+  };
+}
+
+/* ---------------- save / share ---------------- */
+
+async function exportBackup() {
+  await safely(async () => {
+    await flush();
+    const path = await api.exportTree(false, tree.name);
+    if (path) toast('Backup file saved, including your private notes');
+  });
+}
+
+function openShare() {
+  const d = $('#share-dialog');
+  d.innerHTML = `
+    <form method="dialog">
+      <h2 id="share-title">Share with family</h2>
+      <p class="hint">Makes a family file you can send by email, WhatsApp or a USB stick. Relatives open it with Vamsam.</p>
+      <div class="share-cols">
+        <div><h4>Included</h4><ul><li>Names, dates and places</li><li>Family links</li><li>Contact info</li><li>Each person’s profile photo</li></ul></div>
+        <div><h4>Left out</h4><ul><li>Your private notes</li><li>What <em>you</em> call people</li><li>Who you are</li><li>Undo and version history</li></ul></div>
+      </div>
+      <div class="actions">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok">Save family file…</button>
+      </div>
+    </form>`;
+  d.returnValue = '';
+  d.showModal();
+  d.addEventListener(
+    'close',
+    async () => {
+      if (d.returnValue !== 'ok') return;
+      await safely(async () => {
+        await flush();
+        const path = await api.exportTree(true, `${tree.name} - for family`);
+        if (path) toast('Family file saved. Send it to anyone with Vamsam.');
+      });
+    },
+    { once: true },
+  );
+}
+
+/* ---------------- text size ---------------- */
+
+const SIZES = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6];
+function applyTextSize() {
+  const k = L.textSize || 1;
+  if (isDesktop && T.webview?.getCurrentWebview) T.webview.getCurrentWebview().setZoom(k).catch(console.error);
+  else {
+    // browser version: CSS zoom (viewport units aren't zoomed, so the layout divides by this)
+    document.documentElement.style.zoom = k;
+    document.documentElement.style.setProperty('--page-zoom', k);
+  }
+  $('#size-label').textContent = `${Math.round(k * 100)}%`;
+}
+function stepTextSize(dir) {
+  const cur = L.textSize || 1;
+  let i = SIZES.findIndex((s) => Math.abs(s - cur) < 0.01);
+  if (i < 0) i = SIZES.indexOf(1);
+  const next = dir === 0 ? 1 : SIZES[Math.max(0, Math.min(SIZES.length - 1, i + dir))];
+  setSetting('textSize', next);
+  applyTextSize();
+  fitSoon();
+}
+
+/* ---------------- finding people ---------------- */
+
+const norm = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Small edit distance: enough for "Mohammed"/"Muhammad", "Lakshmi"/"Laxmi". */
+function near(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length] <= (a.length >= 6 ? 2 : 1);
+}
+
+function searchPeople(q) {
+  const n = norm(q);
+  const self = selfId();
+  const rows = Object.values(S.people).map((p) => {
+    const rel = self ? relate(self, p.id) : null;
+    const hay = norm([p.given, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin].join(' '));
+    return { p, rel, hay, name: fullName(p) };
+  });
+  if (!n) return rows.sort((a, b) => a.name.localeCompare(b.name));
+  const words = n.split(' ');
+  const score = (r) => {
+    if (norm(r.name).startsWith(n)) return 3;
+    if (r.hay.includes(n)) return 2;
+    const hw = r.hay.split(' ');
+    if (words.every((w) => hw.some((h) => h.startsWith(w) || (w.length >= 4 && near(w, h))))) return 1;
+    return 0;
+  };
+  return rows
+    .map((r) => ({ ...r, s: score(r) }))
+    .filter((r) => r.s)
+    .sort((a, b) => b.s - a.s || a.name.localeCompare(b.name));
+}
+
+const finder = $('#finder');
+const list = $('#finder-list');
+let hits = [];
+let active = 0;
+function drawHits() {
+  list.innerHTML = hits.length
+    ? hits
+        .slice(0, 12)
+        .map((h, i) => {
+          const term = h.rel ? (L.showTamil !== false && h.rel.ta?.latin ? h.rel.ta.latin : h.rel.en) : '';
+          return `<li role="option" id="hit-${i}" data-id="${esc(h.p.id)}" aria-selected="${i === active}">
+            <b>${esc(h.name)}</b><span>${esc([term, yearsLabel(h.p)].filter(Boolean).join(' · '))}</span></li>`;
+        })
+        .join('')
+    : '<li class="none">No one matches</li>';
+  list.hidden = false;
+  finder.setAttribute('aria-expanded', 'true');
+  finder.setAttribute('aria-activedescendant', hits.length ? `hit-${active}` : '');
+}
+function closeHits() {
+  list.hidden = true;
+  finder.setAttribute('aria-expanded', 'false');
+}
+function pickHit(i) {
+  const h = hits[i];
+  closeHits();
+  if (h) {
+    finder.blur();
+    select(h.p.id, true);
+  }
+}
+finder.addEventListener('focus', () => {
+  finder.select();
+  hits = searchPeople('');
+  active = Math.max(0, hits.findIndex((h) => h.p.id === ui.selected));
+  drawHits();
+});
+finder.addEventListener('input', () => {
+  hits = searchPeople(finder.value);
+  active = 0;
+  drawHits();
+});
+finder.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const max = Math.min(hits.length, 12);
+    if (!max) return;
+    active = (active + (e.key === 'ArrowDown' ? 1 : max - 1)) % max;
+    drawHits();
+    list.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    pickHit(active);
+  } else if (e.key === 'Escape') {
+    closeHits();
+    finder.blur();
+  }
+});
+finder.addEventListener('blur', () =>
+  setTimeout(() => {
+    closeHits();
+    renderFinder();
+  }, 150),
+);
+list.addEventListener('mousedown', (e) => {
+  const li = e.target.closest('[data-id]');
+  if (!li) return;
+  e.preventDefault();
+  pickHit(hits.findIndex((h) => h.p.id === li.dataset.id));
+});
+
+/** Arrow keys: jump to the nearest person in that direction. */
+function moveSelection(dx, dy) {
+  const from = ui.pos.get(ui.selected);
+  if (!from) return;
+  let best = null;
+  let bestScore = Infinity;
+  for (const [id, p] of ui.pos) {
+    if (id === ui.selected) continue;
+    const vx = p.x - from.x;
+    const vy = p.y - from.y;
+    const along = vx * dx + vy * dy;
+    if (along <= 10) continue;
+    const score = along + Math.abs(vx * dy - vy * dx) * 2.5;
+    if (score < bestScore) {
+      bestScore = score;
+      best = id;
+    }
+  }
+  if (!best) return;
+  select(best);
+  // pan only when they're near the edge of the view
+  const p = ui.pos.get(best);
+  const at = viewport.toView(p.x, p.y);
+  if (at.x < 90 || at.x > at.width - 90 || at.y < 90 || at.y > at.height - 90) viewport.centerOn(p.x, p.y);
+}
+
+/* ---------------- actions ---------------- */
+
+async function addRelative(kind, personId) {
+  const nid = await openAdd($('#add-dialog'), kind, personId);
+  if (nid) {
+    ui.selected = nid;
+    renderAll();
+    const p = ui.pos.get(nid);
+    if (p) viewport.centerOn(p.x, p.y);
+  }
+}
+
+function doUndo() {
+  if (undo()) renderAll();
+}
+function doRedo() {
+  if (redo()) renderAll();
+}
+
+/* ---------------- wiring ---------------- */
+
+$('#undo').addEventListener('click', doUndo);
+$('#redo').addEventListener('click', doRedo);
+$('#tamil-toggle').addEventListener('change', (e) => {
+  setSetting('showTamil', e.target.checked);
+  renderPanelNow();
+});
+$('#tree-switch').addEventListener('click', openTrees);
+document.querySelectorAll('.tab').forEach((t) =>
+  t.addEventListener('click', () => {
+    ui.view = t.dataset.view;
+    renderAll();
+    viewport.fit(ui.pos);
+  }),
+);
+document.querySelectorAll('[data-zoom]').forEach((b) =>
+  b.addEventListener('click', () => {
+    const z = b.dataset.zoom;
+    if (z === 'in') viewport.zoom(1.25);
+    if (z === 'out') viewport.zoom(0.8);
+    if (z === 'me') centerOnMe();
+    if (z === 'fit') viewport.fit(ui.pos);
+  }),
+);
+
+const menu = $('#menu');
+const menuBtn = $('#menu-btn');
+const closeMenu = () => {
+  menu.hidden = true;
+  menuBtn.setAttribute('aria-expanded', 'false');
+};
+menuBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  menu.hidden = !menu.hidden;
+  menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
+});
+document.addEventListener('click', (e) => {
+  if (!menu.contains(e.target)) closeMenu();
+});
+menu.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeMenu();
+    menuBtn.focus();
+  }
+});
+menu.addEventListener('click', async (e) => {
+  const size = e.target.closest('[data-size]')?.dataset.size;
+  if (size !== undefined) return stepTextSize(Number(size)); // keep the menu open
+  const act = e.target.closest('[data-menu]')?.dataset.menu;
+  if (!act) return;
+  closeMenu();
+  if (act === 'trees') openTrees();
+  if (act === 'export') exportBackup();
+  if (act === 'share') openShare();
+  if (act === 'import') pickAndImport();
+  if (act === 'versions') openVersions();
+  if (act === 'whoami') openWhoAmI();
+  if (act === 'fit') viewport.fit(ui.pos);
+  if (act === 'me') centerOnMe();
+  if (act === 'help') $('#help-dialog').showModal();
+});
+
+document.addEventListener('keydown', (e) => {
+  const el = document.activeElement;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName) || el?.isContentEditable;
+  const dialogOpen = !!document.querySelector('dialog[open]');
+  const shellShown = !$('#shell').hidden;
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (mod && (k === '=' || k === '+')) {
+    e.preventDefault();
+    stepTextSize(1);
+  } else if (mod && (k === '-' || k === '_')) {
+    e.preventDefault();
+    stepTextSize(-1);
+  } else if (mod && k === '0') {
+    e.preventDefault();
+    stepTextSize(0);
+  } else if (mod && k === 's') {
+    e.preventDefault();
+    flush().then(() => toast('Everything is saved — Vamsam saves as you go'));
+  } else if (mod && k === 'o' && !dialogOpen) {
+    e.preventDefault();
+    openTrees();
+  } else if (dialogOpen || !shellShown) {
+    return;
+  } else if (mod && k === 'f') {
+    e.preventDefault();
+    finder.focus();
+  } else if (mod && !typing && k === 'z') {
+    e.preventDefault();
+    e.shiftKey ? doRedo() : doUndo();
+  } else if (mod && !typing && k === 'y') {
+    e.preventDefault();
+    doRedo();
+  } else if (!mod && !typing && !e.altKey) {
+    const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+    if (dir && ui.selected) {
+      e.preventDefault();
+      moveSelection(...dir);
+    } else if (k === 'home') {
+      e.preventDefault();
+      if (selfId()) select(selfId());
+      centerOnMe();
+    } else {
+      const add = { p: 'parent', c: 'child', s: 'sibling', r: 'partner' }[k];
+      if (add && ui.selected) {
+        e.preventDefault();
+        addRelative(add, ui.selected);
+      }
+    }
+  }
+});
+
+const statusEl = $('#save-status');
+const savedText = isDesktop ? 'Saved on this computer' : 'Saved in this browser';
+onStatus((s) => {
+  statusEl.textContent = s === 'saving' ? 'Saving…' : s === 'error' ? 'Couldn’t save — will retry' : savedText;
+  statusEl.classList.toggle('is-error', s === 'error');
+  renderToolbar();
+});
+
+/** The open tree, or a fresh one when nothing is open. */
+async function ensureTree(name) {
+  if (tree.id) return;
+  const id = await api.createTree(name);
+  await openTree(id);
+}
+
+$('#welcome-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const fd = new FormData(form);
+  const family = fd.get('family').trim();
+  safely(async () => {
+    await ensureTree(family ? `${family} family` : 'My family');
+    const id = mutate(() =>
+      newPerson({
+        given: fd.get('given').trim(),
+        family,
+        gender: fd.get('gender') === 'other' ? '' : fd.get('gender'),
+        born: fd.get('born').trim(),
+        livesIn: fd.get('livesIn').trim(),
+      }),
+    );
+    setSelf(id);
+    form.reset();
+    ui.selected = id;
+    renderAll();
+    requestAnimationFrame(centerOnMe);
+  });
+});
+$('#sample-btn').addEventListener('click', () =>
+  safely(async () => {
+    const name = 'Sample family (Raman & Hale)';
+    if (tree.id && !Object.keys(S.people).length) await api.renameTree(tree.id, name);
+    else await openTree(await api.createTree(name));
+    tree.name = name;
+    const me = loadSample();
+    setSelf(me);
+    ui.selected = me;
+    renderAll();
+    fitSoon();
+  }),
+);
+$('#welcome-import').addEventListener('click', pickAndImport);
+$('#welcome-trees').addEventListener('click', openTrees);
+
+let fitTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => viewport.fit(ui.pos), 200);
+});
+
+/* ---------------- start ---------------- */
+
+if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
+  document.querySelectorAll('kbd').forEach((k) => (k.textContent = k.textContent.replace(/^Ctrl/, '⌘')));
+  document.querySelectorAll('[title*="Ctrl"]').forEach((el) => (el.title = el.title.replace(/Ctrl\+/g, '⌘')));
+}
+
+(async () => {
+  try {
+    await loadLocal();
+    if (L.textSize === undefined && window.innerWidth >= 2200) L.textSize = 1.25; // very large screens
+    applyTextSize();
+    statusEl.textContent = savedText;
+    const startup = await api.startupFile();
+    if (startup) return await importFile(startup);
+    const trees = await api.listTrees();
+    const last = trees.find((t) => t.id === L.lastTree) || trees[0];
+    if (last) await show(last.id);
+    else renderAll();
+  } catch (e) {
+    console.error('Could not start', e);
+    renderAll();
+    toast(`Couldn’t open your family tree: ${e?.message || e}`, true);
+  }
+})();
+
+// expose for debugging in the browser console
+window.vamsam = { S, L, tree, flush, api };

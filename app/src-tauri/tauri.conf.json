@@ -1,0 +1,66 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Vamsam",
+  "version": "0.1.0",
+  "identifier": "app.vamsam.familytree",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Vamsam",
+        "width": 1400,
+        "height": 880,
+        "minWidth": 860,
+        "minHeight": 560,
+        "label": "main",
+        "zoomHotkeysEnabled": false,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Vamsam",
+    "shortDescription": "A family tree that stays on your computer",
+    "longDescription": "Vamsam is a local-first family tree. Everything is saved on your computer; family files can be shared with relatives.",
+    "category": "Lifestyle",
+    "fileAssociations": [
+      {
+        "ext": [
+          "vamsam"
+        ],
+        "name": "Vamsam family file",
+        "description": "Vamsam family tree",
+        "role": "Editor",
+        "mimeType": "application/x-vamsam"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    }
+  }
+}

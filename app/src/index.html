@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vamsam</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+
+<div id="shell" class="shell" hidden>
+  <header class="topbar">
+    <button class="brand tree-switch" id="tree-switch" title="Your family trees" aria-haspopup="dialog">
+      <span class="seal-mini" aria-hidden="true">V</span>
+      <span class="tree-name" id="tree-name">Family tree</span>
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+    </button>
+    <nav class="views" aria-label="View">
+      <button class="tab is-active" data-view="everyone" aria-pressed="true">Everyone</button>
+      <button class="tab" data-view="ancestors" aria-pressed="false">Ancestors</button>
+      <button class="tab" data-view="descendants" aria-pressed="false">Descendants</button>
+    </nav>
+    <div class="finder">
+      <label for="finder" id="finder-prefix">How is</label>
+      <div class="finder-box">
+        <input id="finder" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="finder-list" autocomplete="off" spellcheck="false" title="Find someone (Ctrl+F)">
+        <ul id="finder-list" class="finder-list" role="listbox" hidden></ul>
+      </div>
+      <span id="finder-suffix">related to you?</span>
+    </div>
+    <div class="tools">
+      <button id="undo" class="icon-btn" aria-label="Undo" title="Undo (Ctrl+Z)">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 4L2.5 7.5 6 11"/><path d="M3 7.5h8a4.5 4.5 0 0 1 0 9H8"/></svg>
+      </button>
+      <button id="redo" class="icon-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 4l3.5 3.5L12 11"/><path d="M15 7.5H7a4.5 4.5 0 0 0 0 9h3"/></svg>
+      </button>
+      <label class="toggle" title="Show Tamil script"><input type="checkbox" id="tamil-toggle"><span lang="ta">தமிழ்</span></label>
+      <span id="save-status" class="save-status" role="status">Saved</span>
+      <button id="menu-btn" class="icon-btn" aria-label="More options" aria-haspopup="true" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/></svg>
+      </button>
+      <div id="menu" class="menu" hidden>
+        <button data-menu="trees">Your family trees… <kbd>Ctrl O</kbd></button>
+        <button data-menu="export">Save a backup file…</button>
+        <button data-menu="share">Share with family…</button>
+        <button data-menu="import">Open a family file…</button>
+        <hr>
+        <button data-menu="versions">Saved versions…</button>
+        <button data-menu="whoami">Change who I am…</button>
+        <hr>
+        <div class="menu-row" role="group" aria-label="Text size"><span>Text size</span>
+          <button data-size="-1" aria-label="Smaller text">A−</button>
+          <button data-size="0" aria-label="Normal text size" id="size-label">100%</button>
+          <button data-size="1" aria-label="Larger text">A+</button>
+        </div>
+        <button data-menu="fit">Show the whole family</button>
+        <button data-menu="me">Go to me</button>
+        <button data-menu="help">Keyboard shortcuts</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <svg id="tree" class="tree" aria-label="Family tree">
+      <defs>
+        <filter id="brush" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G"/></filter>
+        <filter id="wash" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="3" seed="11" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="22" xChannelSelector="R" yChannelSelector="G" result="d"/><feGaussianBlur in="d" stdDeviation="2"/></filter>
+        <filter id="fiber"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.12" numOctaves="2" seed="5"/><feColorMatrix values="0 0 0 0 0.45  0 0 0 0 0.40  0 0 0 0 0.32  0 0 0 0.16 0"/></filter>
+        <linearGradient id="mtn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E1B17" stop-opacity="0.12"/><stop offset="1" stop-color="#1E1B17" stop-opacity="0"/></linearGradient>
+      </defs>
+      <rect class="paper" width="100%" height="100%" filter="url(#fiber)"/>
+      <g id="world">
+        <g id="l-deco" filter="url(#wash)"></g>
+        <g id="l-ties"></g>
+        <g id="l-edges" filter="url(#brush)"></g>
+        <g id="l-wash" filter="url(#wash)"></g>
+        <g id="l-photos"></g>
+        <g id="l-enso" filter="url(#brush)"></g>
+        <g id="l-labels"></g>
+        <g id="l-seals"></g>
+        <g id="l-hits"></g>
+      </g>
+    </svg>
+    <svg class="mountains" viewBox="0 0 500 280" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
+      <path d="M0 280C60 172 100 142 160 92C200 62 230 12 280 0C320-8 340 42 380 52C430 64 460 22 500 12V280Z" fill="url(#mtn)" filter="url(#wash)"/>
+      <path d="M200 280C240 212 280 182 320 164C360 148 400 152 440 128C470 112 485 92 500 88V280Z" fill="url(#mtn)" filter="url(#wash)"/>
+    </svg>
+
+    <details class="legend-box"><summary>Key</summary><div class="legend">
+      <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#1E1B17" stroke-width="2.5"/></svg>Father’s side</div>
+      <div><svg width="28" height="8" aria-hidden="true"><path d="M1 4H27" stroke="#1E1B17" stroke-width="2.5"/></svg>Birth</div>
+      <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#2B4A6F" stroke-width="2.5"/></svg>Mother’s side</div>
+      <div><svg width="28" height="8" aria-hidden="true"><path d="M1 4H27" stroke="#1E1B17" stroke-width="2.5" stroke-dasharray="5 4"/></svg>Adopted</div>
+      <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#6B4A2B" stroke-width="2.5"/></svg>You &amp; siblings</div>
+      <div><svg width="28" height="10" aria-hidden="true"><path d="M1 3H27M1 7H27" stroke="#1E1B17" stroke-width="1.5"/></svg>Married</div>
+      <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#8C867B" stroke-width="2.5"/></svg>Married in</div>
+      <div><svg width="28" height="10" aria-hidden="true"><path d="M1 3H27M1 7H27" stroke="#1E1B17" stroke-width="1.5" stroke-dasharray="5 4"/></svg>Divorced</div>
+      <div class="wide"><svg width="16" height="16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5" fill="#B8321E"/></svg>Red seal marks who you’re looking at</div>
+    </div></details>
+
+    <div class="zoom">
+      <button class="sq-btn" data-zoom="in" aria-label="Zoom in">+</button>
+      <button class="sq-btn" data-zoom="out" aria-label="Zoom out">−</button>
+      <button class="sq-btn" data-zoom="me" aria-label="Center on me">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="9" cy="9" r="3"/><path d="M9 1v3M9 14v3M1 9h3M14 9h3"/></svg>
+      </button>
+      <button class="sq-btn" data-zoom="fit" aria-label="Show the whole family">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4"/></svg>
+      </button>
+    </div>
+    <p class="hint-line">Scroll to zoom · drag to move · double-click someone to centre them</p>
+  </main>
+
+  <aside class="panel" id="panel" aria-label="Selected person"></aside>
+</div>
+
+<section id="welcome" class="welcome" hidden>
+  <div class="welcome-card">
+    <div class="brand big"><span class="wordmark">Vamsam</span><span class="seal-mini" aria-hidden="true">V</span></div>
+    <p class="lede" id="welcome-lede">Your family tree grows out from you. Start with yourself, then add parents, siblings, partners and children.</p>
+    <form id="welcome-form">
+      <fieldset class="gender-pick"><legend class="sr-only">I am</legend>
+        <label><input type="radio" name="gender" value="male"> Man</label>
+        <label><input type="radio" name="gender" value="female"> Woman</label>
+        <label><input type="radio" name="gender" value="other" checked> Other</label>
+      </fieldset>
+      <div class="grid2">
+        <div class="fld"><label for="w-given">Your given name</label><input id="w-given" name="given" required autocomplete="given-name"></div>
+        <div class="fld"><label for="w-family">Family name</label><input id="w-family" name="family" autocomplete="family-name"></div>
+        <div class="fld"><label for="w-born">Born</label><input id="w-born" name="born" placeholder="year or date"></div>
+        <div class="fld"><label for="w-place">Lives in</label><input id="w-place" name="livesIn"></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="sample-btn">Explore a sample family</button>
+        <button type="submit" class="btn primary">Start my tree</button>
+      </div>
+    </form>
+    <div class="welcome-more">
+      <button type="button" class="text-btn" id="welcome-import">Open a family file someone sent you</button>
+      <button type="button" class="text-btn" id="welcome-trees" hidden>Back to your family trees</button>
+    </div>
+    <p class="fine">Everything stays on this computer and saves as you go.</p>
+  </div>
+</section>
+
+<dialog id="add-dialog" class="dlg"></dialog>
+<dialog id="trees-dialog" class="dlg wide" aria-labelledby="trees-title"></dialog>
+<dialog id="versions-dialog" class="dlg" aria-labelledby="versions-title"></dialog>
+<dialog id="whoami-dialog" class="dlg" aria-labelledby="whoami-title"></dialog>
+<dialog id="share-dialog" class="dlg" aria-labelledby="share-title"></dialog>
+<dialog id="help-dialog" class="dlg small" aria-labelledby="help-title">
+  <form method="dialog">
+    <h2 id="help-title">Keyboard shortcuts</h2>
+    <dl class="keys">
+      <dt><kbd>P</kbd> <kbd>C</kbd> <kbd>S</kbd> <kbd>R</kbd></dt><dd>Add a parent, child, sibling or partner to the selected person</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move to the nearest person in that direction</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Find someone</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo (<kbd>Ctrl</kbd> <kbd>Y</kbd> to redo)</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Your family trees</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Text size</dd>
+      <dt><kbd>Home</kbd></dt><dd>Go to me</dd>
+    </dl>
+    <p class="fine">On a Mac, use <kbd>⌘</kbd> instead of Ctrl.</p>
+    <div class="actions"><button class="btn primary" value="ok">Done</button></div>
+  </form>
+</dialog>
+<dialog id="prompt-dialog" class="dlg small">
+  <form method="dialog">
+    <h2 id="prompt-title"></h2>
+    <div class="fld"><label for="prompt-input" id="prompt-label"></label><input id="prompt-input" autocomplete="off"></div>
+    <div class="actions">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="ok" id="prompt-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="confirm-dialog" class="dlg small">
+  <form method="dialog">
+    <p id="confirm-text"></p>
+    <div class="actions">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary danger-fill" value="ok" id="confirm-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

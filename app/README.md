@@ -1,0 +1,78 @@
+# Vamsam (desktop app)
+
+A local-first family tree. Tauri 2 (Rust) shell + SQLite + a plain HTML/CSS/JS interface (no Node, no build step).
+
+## Run it
+
+```powershell
+cd app/src-tauri
+cargo tauri dev
+```
+
+The first build takes a few minutes; later ones are quick. If the project sits in a synced folder (OneDrive,
+Dropbox), keep the multi-GB build output out of it with a local, untracked `src-tauri/.cargo/config.toml`:
+
+```toml
+[build]
+target-dir = "C:/path/outside/the/synced/folder"
+```
+
+To preview only the interface in a browser (saves to the browser's localStorage instead of SQLite):
+
+```powershell
+python -m http.server 5178 --directory app/src
+```
+
+## Build the app
+
+```powershell
+cd app/src-tauri
+cargo tauri build --no-bundle
+```
+
+Produces `vamsam.exe` in the build folder's `release/`.
+
+## Make installers
+
+```powershell
+cd app/src-tauri
+cargo tauri build
+```
+
+Makes the Windows installer `release/bundle/nsis/Vamsam_<version>_x64-setup.exe` (per-user, no admin needed,
+registers `.vamsam` files). Mac installers can only be built on a Mac: push the repo to GitHub and run the
+**Installers** workflow (`.github/workflows/installers.yml`), which builds both for free. Installers are
+unsigned, so see [../INSTALL.md](../INSTALL.md) for the one-time warning steps to give relatives.
+
+Run the storage tests with `cargo test` in `app/src-tauri`.
+
+## Where the data lives
+
+`%APPDATA%/app.vamsam.familytree/` on Windows (`~/Library/Application Support/app.vamsam.familytree/` on Mac):
+
+- `trees/<id>/tree.db`: one SQLite file per family tree; every change is saved automatically and logged in a `changelog` table
+- `trees/<id>/versions/`: the 3 most recent full copies (made on open at most hourly, or by hand)
+- `trash/`: deleted trees, moved here rather than destroyed
+- `local.json`: this computer's settings, including **who you are** in each tree, so a shared file never carries it
+
+A `.vamsam` family file is a compacted copy of `tree.db`. "Share with family" copies drop private notes, personal terms and history.
+
+## Code map
+
+| File | What it does |
+|---|---|
+| `src/model.js` | Data, autosave (only changed rows are written), undo/redo, family queries |
+| `src/kinship.js` | English + Tamil relationship terms, path finding |
+| `src/layout.js` | Generation rows, couples together, children under parents |
+| `src/tree.js` | Sumi-ink drawing, pan/zoom |
+| `src/panel.js` | Person panel: details, contact, private notes, family links |
+| `src/add.js` | "Add a relative" dialog (siblings default to the same parents) |
+| `src/main.js` | Screens, menus, trees/versions/share/who-am-I dialogs, search, keyboard |
+| `src/store.js` | Storage bridge: Rust in the app, localStorage in a browser |
+| `src-tauri/src/store.rs` | Trees, versions, export/import, sharing rules (with tests) |
+| `src-tauri/src/lib.rs` | Tauri commands |
+| `tools/fetch_fonts.py` | Re-downloads the bundled fonts |
+
+## Keyboard
+
+`P` / `C` / `S` / `R` add a parent / child / sibling / partner · arrow keys move between people · `Ctrl+F` find · `Ctrl+O` your trees · `Ctrl+Z` / `Ctrl+Y` undo / redo · `Ctrl +` / `Ctrl −` text size · `Home` go to me. The full list is under ⋯ → Keyboard shortcuts.

@@ -1,0 +1,232 @@
+//! Tauri commands for the family tree. Storage logic lives in `store.rs`.
+
+mod store;
+
+use rusqlite::{params, Connection};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use store::{now_ms, open_db, Res, Store, TreeInfo, VersionInfo, TABLES};
+use tauri::{Manager, State};
+
+struct Current {
+    id: String,
+    conn: Connection,
+}
+
+struct App {
+    store: Store,
+    cur: Mutex<Option<Current>>,
+}
+
+#[derive(Deserialize)]
+struct Change {
+    table: String,
+    id: String,
+    /// `None` deletes the row.
+    data: Option<String>,
+}
+
+fn e<E: std::fmt::Display>(x: E) -> String {
+    x.to_string()
+}
+
+macro_rules! with_cur {
+    ($app:expr, $c:ident => $body:expr) => {{
+        let guard = $app.cur.lock().map_err(e)?;
+        let $c = guard.as_ref().ok_or("No family tree is open.")?;
+        $body
+    }};
+}
+
+/* ---------- trees ---------- */
+
+#[tauri::command]
+fn list_trees(app: State<App>) -> Res<Vec<TreeInfo>> {
+    app.store.list_trees()
+}
+
+#[tauri::command]
+fn create_tree(app: State<App>, name: String) -> Res<String> {
+    app.store.create_tree(name.trim())
+}
+
+/// Opens a tree for editing (taking an automatic version if one is due).
+#[tauri::command]
+fn open_tree(app: State<App>, id: String) -> Res<TreeInfo> {
+    let info = app.store.info(&id)?;
+    let conn = open_db(&app.store.tree_db(&id)).map_err(e)?;
+    app.store.maybe_auto_version(&id, &conn)?;
+    *app.cur.lock().map_err(e)? = Some(Current { id, conn });
+    Ok(info)
+}
+
+#[tauri::command]
+fn duplicate_tree(app: State<App>, id: String, name: String) -> Res<String> {
+    let conn = open_db(&app.store.tree_db(&id)).map_err(e)?;
+    app.store.duplicate_tree(&conn, name.trim())
+}
+
+#[tauri::command]
+fn rename_tree(app: State<App>, id: String, name: String) -> Res<()> {
+    let guard = app.cur.lock().map_err(e)?;
+    match guard.as_ref() {
+        Some(c) if c.id == id => Store::rename(&c.conn, name.trim()),
+        _ => Store::rename(&open_db(&app.store.tree_db(&id)).map_err(e)?, name.trim()),
+    }
+}
+
+/// Moves a tree to the trash folder (recoverable by hand; never destroyed).
+#[tauri::command]
+fn trash_tree(app: State<App>, id: String) -> Res<()> {
+    let mut guard = app.cur.lock().map_err(e)?;
+    if guard.as_ref().map(|c| c.id == id).unwrap_or(false) {
+        *guard = None;
+    }
+    app.store.trash_tree(&id)
+}
+
+/* ---------- rows ---------- */
+
+#[tauri::command]
+fn load_all(app: State<App>) -> Res<HashMap<String, Vec<(String, String)>>> {
+    with_cur!(app, c => {
+        let mut out = HashMap::new();
+        for t in TABLES {
+            let mut stmt = c.conn.prepare(&format!("SELECT id, data FROM {t}")).map_err(e)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(e)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(e)?;
+            out.insert(t.to_string(), rows);
+        }
+        Ok(out)
+    })
+}
+
+#[tauri::command]
+fn save_changes(app: State<App>, changes: Vec<Change>) -> Res<()> {
+    let mut guard = app.cur.lock().map_err(e)?;
+    let c = guard.as_mut().ok_or("No family tree is open.")?;
+    let tx = c.conn.transaction().map_err(e)?;
+    let ts = now_ms();
+    for ch in &changes {
+        if !TABLES.contains(&ch.table.as_str()) {
+            return Err(format!("unknown table {}", ch.table));
+        }
+        let t = &ch.table;
+        match &ch.data {
+            Some(data) => tx
+                .execute(
+                    &format!(
+                        "INSERT INTO {t} (id, data, updated_at) VALUES (?1, ?2, ?3)
+                         ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at"
+                    ),
+                    params![ch.id, data, ts],
+                )
+                .map_err(e)?,
+            None => tx.execute(&format!("DELETE FROM {t} WHERE id = ?1"), params![ch.id]).map_err(e)?,
+        };
+        // Photos are large: log that they changed, not their bytes.
+        let logged = if t == "photos" { None } else { ch.data.clone() };
+        let action = if ch.data.is_some() { "upsert" } else { "delete" };
+        tx.execute(
+            "INSERT INTO changelog (ts, tbl, entity_id, action, data) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![ts, t, ch.id, action, logged],
+        )
+        .map_err(e)?;
+    }
+    tx.commit().map_err(e)
+}
+
+/* ---------- files ---------- */
+
+#[tauri::command]
+fn export_tree(app: State<App>, path: String, share: bool) -> Res<()> {
+    with_cur!(app, c => Store::export(&c.conn, &PathBuf::from(path), share))
+}
+
+#[tauri::command]
+fn import_tree(app: State<App>, path: String) -> Res<String> {
+    app.store.import(&PathBuf::from(path))
+}
+
+/// A `.vamsam` file the app was opened with (double-clicked in Explorer/Finder).
+#[tauri::command]
+fn startup_file() -> Option<String> {
+    std::env::args().skip(1).find(|a| a.to_lowercase().ends_with(".vamsam"))
+}
+
+/* ---------- versions ---------- */
+
+#[tauri::command]
+fn list_versions(app: State<App>) -> Res<Vec<VersionInfo>> {
+    with_cur!(app, c => app.store.list_versions(&c.id))
+}
+
+#[tauri::command]
+fn save_version(app: State<App>) -> Res<VersionInfo> {
+    with_cur!(app, c => app.store.save_version(&c.id, &c.conn, "manual"))
+}
+
+#[tauri::command]
+fn restore_version(app: State<App>, version: String) -> Res<()> {
+    let mut guard = app.cur.lock().map_err(e)?;
+    let id = guard.as_ref().ok_or("No family tree is open.")?.id.clone();
+    *guard = None; // close the connection before swapping files
+    let result = app.store.restore_version(&id, &version);
+    let conn = open_db(&app.store.tree_db(&id)).map_err(e)?;
+    *guard = Some(Current { id, conn });
+    result
+}
+
+/* ---------- this computer's settings ---------- */
+
+#[tauri::command]
+fn get_local(app: State<App>) -> String {
+    fs::read_to_string(app.store.root.join("local.json")).unwrap_or_else(|_| "{}".into())
+}
+
+#[tauri::command]
+fn set_local(app: State<App>, json: String) -> Res<()> {
+    serde_json::from_str::<serde_json::Value>(&json).map_err(e)?;
+    let path = app.store.root.join("local.json");
+    let tmp = app.store.root.join("local.json.tmp");
+    fs::write(&tmp, json).map_err(e)?;
+    fs::rename(tmp, path).map_err(e)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let root = app.path().app_data_dir()?;
+            let store = Store::new(root)?;
+            app.manage(App { store, cur: Mutex::new(None) });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_trees,
+            create_tree,
+            open_tree,
+            duplicate_tree,
+            rename_tree,
+            trash_tree,
+            load_all,
+            save_changes,
+            export_tree,
+            import_tree,
+            startup_file,
+            list_versions,
+            save_version,
+            restore_version,
+            get_local,
+            set_local
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Vamsam");
+}

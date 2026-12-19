@@ -1,0 +1,395 @@
+// The family data, every change to it, autosave and undo.
+//
+// person: { id, given, family, birthName, nickname, nativeName, gender, born, birthPlace,
+//           living, died, deathPlace, livesIn, placesLived, phone, email, address,
+//           notes (private), callLatin, callTamil (what you call them), hasPhoto }
+// union:  { id, partners: [personId, personId?], status, since }   (a couple, or a single parent)
+// link:   { id, child, union, type }   type: birth | adopted | step | foster | guardian
+// Siblings are never stored: they are worked out from shared unions/parents.
+
+import { api } from './store.js';
+
+// Rows this side writes. The tree's 'meta' rows (name, family id) are managed by the backend.
+const TABLES = ['people', 'unions', 'links', 'photos'];
+
+export const S = {
+  people: {},
+  unions: {},
+  links: {},
+  photos: {},
+};
+
+/** The open tree: { id, name, uid, people, updated } */
+export const tree = { id: null, name: '' };
+
+export const uid = () =>
+  crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+/* ---------------- this computer's settings ---------------- */
+// Never stored in a tree, so sharing a family file never shares who *you* are.
+
+export const L = { lastTree: null, selfByTree: {}, showTamil: true };
+let localTimer = null;
+
+export async function loadLocal() {
+  Object.assign(L, await api.getLocal());
+  L.selfByTree = L.selfByTree || {};
+}
+export function saveLocal(now = false) {
+  clearTimeout(localTimer);
+  const go = () => api.setLocal({ ...L }).catch((e) => console.error('settings', e));
+  if (now) return go();
+  localTimer = setTimeout(go, 200);
+}
+export function setSetting(k, v) {
+  L[k] = v;
+  saveLocal();
+}
+export const selfId = () => {
+  const id = L.selfByTree[tree.id];
+  return id && S.people[id] ? id : null;
+};
+export function setSelf(id) {
+  if (id) L.selfByTree[tree.id] = id;
+  else delete L.selfByTree[tree.id];
+  saveLocal();
+}
+
+/* ---------------- persistence ---------------- */
+
+let saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
+let saveTimer = null;
+let saving = Promise.resolve();
+const statusListeners = new Set();
+
+export function onStatus(fn) {
+  statusListeners.add(fn);
+}
+function setStatus(s, err) {
+  statusListeners.forEach((fn) => fn(s, err));
+}
+
+const ser = (t, v) => (t === 'photos' ? v : JSON.stringify(v));
+
+/** Opens a tree: saves the current one first, then loads everything and clears undo. */
+export async function openTree(id) {
+  await flush();
+  const info = await api.openTree(id);
+  Object.assign(tree, info);
+  const db = await api.loadAll();
+  S.people = db.people;
+  S.unions = db.unions;
+  S.links = db.links;
+  S.photos = db.photos;
+  saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
+  for (const t of TABLES) for (const [rid, v] of Object.entries(S[t])) saved[t][rid] = ser(t, v);
+  // version 0.1 kept "who you are" inside the tree; move it to this computer's settings
+  const legacySelf = db.meta?.settings?.selfId;
+  if (legacySelf && !L.selfByTree[id] && S.people[legacySelf]) L.selfByTree[id] = legacySelf;
+  L.lastTree = id;
+  saveLocal();
+  undoStack.length = 0;
+  redoStack.length = 0;
+  lastKey = null;
+  return info;
+}
+
+export function closeTree() {
+  tree.id = null;
+  tree.name = '';
+  S.people = {};
+  S.unions = {};
+  S.links = {};
+  S.photos = {};
+  saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
+  undoStack.length = 0;
+  redoStack.length = 0;
+}
+
+function scheduleSave() {
+  setStatus('saving');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 350);
+}
+
+/** Writes only the rows that differ from what is on disk. */
+export function flush() {
+  clearTimeout(saveTimer);
+  saving = saving.then(async () => {
+    if (!tree.id) return;
+    const changes = [];
+    const next = {};
+    for (const t of TABLES) {
+      next[t] = {};
+      for (const [rid, v] of Object.entries(S[t])) {
+        const s = ser(t, v);
+        next[t][rid] = s;
+        if (saved[t][rid] !== s) changes.push({ table: t, id: rid, data: s });
+      }
+      for (const rid of Object.keys(saved[t])) if (!(rid in S[t])) changes.push({ table: t, id: rid, data: null });
+    }
+    try {
+      await api.saveChanges(changes);
+      saved = next;
+      setStatus('saved');
+    } catch (e) {
+      console.error(e);
+      setStatus('error', e);
+    }
+  });
+  return saving;
+}
+window.addEventListener('beforeunload', () => {
+  flush();
+  saveLocal(true);
+});
+
+/* ---------------- changes + undo ---------------- */
+
+const undoStack = [];
+const redoStack = [];
+let lastKey = null;
+let lastTime = 0;
+
+function snapshot() {
+  return {
+    people: structuredClone(S.people),
+    unions: structuredClone(S.unions),
+    links: structuredClone(S.links),
+    photos: { ...S.photos },
+  };
+}
+function restore(s) {
+  S.people = s.people;
+  S.unions = s.unions;
+  S.links = s.links;
+  S.photos = s.photos;
+}
+
+/**
+ * Every change goes through here. Changes sharing a `key` within 2 s (typing in one field)
+ * become one undo step.
+ */
+export function mutate(fn, { key = null } = {}) {
+  const now = Date.now();
+  if (!(key && key === lastKey && now - lastTime < 2000)) {
+    undoStack.push(snapshot());
+    if (undoStack.length > 300) undoStack.shift();
+    redoStack.length = 0;
+  }
+  lastKey = key;
+  lastTime = now;
+  const r = fn(S);
+  scheduleSave();
+  return r;
+}
+
+export const canUndo = () => undoStack.length > 0;
+export const canRedo = () => redoStack.length > 0;
+export function undo() {
+  if (!undoStack.length) return false;
+  redoStack.push(snapshot());
+  restore(undoStack.pop());
+  lastKey = null;
+  scheduleSave();
+  return true;
+}
+export function redo() {
+  if (!redoStack.length) return false;
+  undoStack.push(snapshot());
+  restore(redoStack.pop());
+  lastKey = null;
+  scheduleSave();
+  return true;
+}
+
+/* ---------------- queries ---------------- */
+
+export const P = (id) => S.people[id];
+export const ids = () => Object.keys(S.people);
+
+export function shortName(p) {
+  if (!p) return '';
+  return p.given || p.nickname || p.family || 'Unnamed';
+}
+export function fullName(p) {
+  if (!p) return '';
+  const n = [p.given, p.family].filter(Boolean).join(' ');
+  return n || p.nickname || 'Unnamed';
+}
+export function initial(p) {
+  return (shortName(p).trim()[0] || '?').toUpperCase();
+}
+export function birthYear(p) {
+  const m = String(p?.born || '').match(/(\d{4})/);
+  return m ? +m[1] : null;
+}
+export function yearsLabel(p) {
+  if (!p) return '';
+  const b = birthYear(p);
+  const dm = String(p.died || '').match(/(\d{4})/);
+  if (p.living === false) {
+    if (b && dm) return `${b} – ${dm[1]}`;
+    if (dm) return `d. ${dm[1]}`;
+    return b ? `${b} – ` : 'Deceased';
+  }
+  return b ? `b. ${b}` : '';
+}
+
+export function unionsOf(id) {
+  return Object.values(S.unions).filter((u) => u.partners.includes(id));
+}
+export function linksOfUnion(unionId) {
+  return Object.values(S.links).filter((l) => l.union === unionId);
+}
+/** The unions this person is a child of, with the link type. */
+export function parentLinks(id) {
+  return Object.values(S.links)
+    .filter((l) => l.child === id && S.unions[l.union])
+    .map((l) => ({ link: l, union: S.unions[l.union] }));
+}
+/** [{ id, type, union }] */
+export function parentsOf(id) {
+  const out = [];
+  for (const { link, union } of parentLinks(id))
+    for (const p of union.partners) if (S.people[p]) out.push({ id: p, type: link.type, union: union.id });
+  return out;
+}
+/** [{ id, type, union }] */
+export function childrenOf(id) {
+  const out = [];
+  for (const u of unionsOf(id))
+    for (const l of linksOfUnion(u.id)) if (S.people[l.child]) out.push({ id: l.child, type: l.type, union: u.id });
+  return out;
+}
+/** [{ id, union }] */
+export function partnersOf(id) {
+  return unionsOf(id).flatMap((u) => u.partners.filter((p) => p !== id && S.people[p]).map((p) => ({ id: p, union: u })));
+}
+/** Children of the same union when that union has no recorded parents. */
+export function coChildren(id) {
+  const out = [];
+  for (const { union } of parentLinks(id))
+    if (union.partners.length === 0)
+      for (const l of linksOfUnion(union.id)) if (l.child !== id && S.people[l.child]) out.push(l.child);
+  return out;
+}
+/** Map siblingId -> 'full' | 'half'. Step relations are left out. */
+export function siblingsOf(id) {
+  const mine = parentLinks(id).filter((x) => x.link.type !== 'step');
+  const myUnions = new Set(mine.map((x) => x.union.id));
+  const myParents = new Set(mine.flatMap((x) => x.union.partners));
+  const res = new Map();
+  for (const l of Object.values(S.links)) {
+    if (l.child === id || l.type === 'step' || !S.people[l.child]) continue;
+    const u = S.unions[l.union];
+    if (!u) continue;
+    if (myUnions.has(u.id)) res.set(l.child, 'full');
+    else if (u.partners.some((p) => myParents.has(p)) && !res.has(l.child)) res.set(l.child, 'half');
+  }
+  return res;
+}
+export function neighbors(id) {
+  return [
+    ...parentsOf(id).map((x) => x.id),
+    ...childrenOf(id).map((x) => x.id),
+    ...partnersOf(id).map((x) => x.id),
+    ...coChildren(id),
+  ];
+}
+
+/** Shortest chain of people from a to b, or [] if unconnected. */
+export function pathBetween(a, b) {
+  if (!a || !b || !S.people[a] || !S.people[b]) return [];
+  if (a === b) return [a];
+  const prev = new Map([[a, null]]);
+  const q = [a];
+  while (q.length) {
+    const c = q.shift();
+    if (c === b) break;
+    for (const n of neighbors(c))
+      if (!prev.has(n)) {
+        prev.set(n, c);
+        q.push(n);
+      }
+  }
+  if (!prev.has(b)) return [];
+  const chain = [];
+  for (let c = b; c; c = prev.get(c)) chain.unshift(c);
+  return chain;
+}
+
+function walk(starts, step) {
+  const seen = new Set(starts);
+  const q = [...starts];
+  while (q.length) {
+    const c = q.shift();
+    for (const n of step(c)) if (!seen.has(n)) {
+      seen.add(n);
+      q.push(n);
+    }
+  }
+  return seen;
+}
+export const ancestorsOf = (id) =>
+  walk([id], (c) => parentsOf(c).filter((x) => x.type !== 'step').map((x) => x.id));
+export const descendantsOf = (roots) =>
+  walk(roots, (c) => childrenOf(c).filter((x) => x.type !== 'step').map((x) => x.id));
+
+/** Which side of the family each person is on, relative to you: p (father's), m (mother's), c (you & siblings), in (married in). */
+export function computeSides(selfId) {
+  const side = new Map();
+  if (!selfId || !S.people[selfId]) return side;
+  const ps = parentsOf(selfId).filter((x) => x.type !== 'step').map((x) => x.id);
+  let father = ps.find((id) => P(id)?.gender === 'male');
+  let mother = ps.find((id) => P(id)?.gender === 'female');
+  if (!father) father = ps.find((id) => id !== mother);
+  if (!mother) mother = ps.find((id) => id !== father);
+  const core = descendantsOf([selfId, ...siblingsOf(selfId).keys()]);
+  const pat = father ? descendantsOf([...ancestorsOf(father)]) : new Set();
+  const mat = mother ? descendantsOf([...ancestorsOf(mother)]) : new Set();
+  for (const id of ids()) {
+    side.set(id, core.has(id) ? 'c' : pat.has(id) ? 'p' : mat.has(id) ? 'm' : 'in');
+  }
+  return side;
+}
+
+/* ---------------- edits ---------------- */
+
+export function newPerson(fields = {}) {
+  const id = uid();
+  S.people[id] = { id, given: '', family: '', gender: '', living: true, ...fields };
+  return id;
+}
+export function newUnion(partners, fields = {}) {
+  const id = uid();
+  S.unions[id] = { id, partners: partners.filter(Boolean), status: partners.filter(Boolean).length > 1 ? 'married' : '', ...fields };
+  return id;
+}
+export function newLink(child, union, type = 'birth') {
+  const id = uid();
+  S.links[id] = { id, child, union, type };
+  return id;
+}
+
+/** Removes a person and tidies up empty unions. */
+export function removePerson(id) {
+  delete S.people[id];
+  delete S.photos[id];
+  for (const l of Object.values(S.links)) if (l.child === id) delete S.links[l.id];
+  for (const u of Object.values(S.unions)) {
+    if (u.partners.includes(id)) u.partners = u.partners.filter((p) => p !== id);
+  }
+  pruneUnions();
+}
+export function pruneUnions() {
+  for (const u of Object.values(S.unions)) {
+    const kids = linksOfUnion(u.id).length;
+    if (u.partners.length === 0 && kids < 2) {
+      for (const l of linksOfUnion(u.id)) delete S.links[l.id];
+      delete S.unions[u.id];
+    } else if (u.partners.length === 1 && kids === 0) {
+      delete S.unions[u.id];
+    }
+  }
+}

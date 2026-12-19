@@ -1,0 +1,183 @@
+// "Add a relative" dialog. Siblings default to the same parents; every default can be changed.
+
+import { P, mutate, shortName, fullName, parentLinks, unionsOf, newPerson, newUnion, newLink } from './model.js';
+import { esc } from './tree.js';
+
+const GENDER_WORDS = {
+  parent: ['Father', 'Mother', 'Parent'],
+  child: ['Son', 'Daughter', 'Child'],
+  sibling: ['Brother', 'Sister', 'Sibling'],
+  partner: ['Husband', 'Wife', 'Partner'],
+};
+const TITLES = { parent: 'Add a parent', child: 'Add a child', sibling: 'Add a sibling', partner: 'Add a partner' };
+
+/** Opens the dialog; resolves with the new person's id, or null if cancelled. */
+export function openAdd(dialog, kind, personId) {
+  const p = P(personId);
+  const name = esc(shortName(p));
+  const [m, f, o] = GENDER_WORDS[kind];
+  const famDefault = kind === 'child' || kind === 'sibling' ? p.family || '' : '';
+
+  let extra = '';
+  if (kind === 'parent') {
+    const parents = parentLinks(personId).filter((x) => x.link.type !== 'step');
+    const existing = parents.flatMap((x) => x.union.partners).map((id) => esc(shortName(P(id))));
+    extra = `
+      <div class="fld wide"><label for="a-type">How are they ${name}’s parent?</label>
+        <select id="a-type" name="type">
+          <option value="birth">Birth parent</option>
+          <option value="adopted">Adoptive parent</option>
+          <option value="step">Step-parent (married to a parent)</option>
+          <option value="foster">Foster parent</option>
+          <option value="guardian">Guardian</option>
+        </select></div>
+      <div class="fld wide" data-show-for="step"><label for="a-stepof">Married to</label>
+        <select id="a-stepof" name="stepOf">${parents.flatMap((x) => x.union.partners).map((id) => `<option value="${esc(id)}">${esc(fullName(P(id)))}</option>`).join('') || '<option value="">(add a birth parent first)</option>'}</select></div>
+      ${existing.length ? `<p class="hint" data-show-for="birth">${name} already has ${existing.join(' and ')} as ${existing.length > 1 ? 'parents' : 'a parent'}. ${existing.length === 1 ? 'The new parent will be paired with them.' : ''}</p>` : ''}`;
+  }
+  if (kind === 'child') {
+    const unions = unionsOf(personId).filter((u) => u.partners.length === 2);
+    const single = unionsOf(personId).find((u) => u.partners.length === 1);
+    const preferred = unions.find((u) => u.status !== 'divorced') || unions[0];
+    extra = `
+      <div class="fld wide"><label for="a-with">Other parent</label>
+        <select id="a-with" name="with">
+          ${unions.map((u) => `<option value="${esc(u.id)}"${u === preferred ? ' selected' : ''}>${esc(fullName(P(u.partners.find((x) => x !== personId))))}</option>`).join('')}
+          <option value="${single ? esc(single.id) : 'none'}">Not in the tree / unknown</option>
+        </select></div>
+      <div class="fld wide"><label for="a-type">Relationship</label>
+        <select id="a-type" name="type"><option value="birth">Birth child</option><option value="adopted">Adopted</option><option value="step">Stepchild</option><option value="foster">Foster child</option></select></div>`;
+  }
+  if (kind === 'sibling') {
+    const opts = [];
+    for (const { union } of parentLinks(personId).filter((x) => x.link.type !== 'step')) {
+      const ps = union.partners;
+      if (ps.length === 2) {
+        opts.push([`u:${union.id}`, `Both parents — ${esc(shortName(P(ps[0])))} & ${esc(shortName(P(ps[1])))} (full sibling)`]);
+        for (const pid of ps) opts.push([`p:${pid}`, `Only ${esc(shortName(P(pid)))} (half-sibling)`]);
+      } else if (ps.length === 1) {
+        opts.push([`u:${union.id}`, `${esc(shortName(P(ps[0])))} (same parent)`]);
+      } else {
+        opts.push([`u:${union.id}`, 'Same parents (not in the tree yet)']);
+      }
+    }
+    if (!opts.length) opts.push(['none', 'Same parents (not in the tree yet)']);
+    extra = `
+      <fieldset class="fld wide"><legend>Shares which parents with ${name}?</legend>
+        ${opts.map(([v, l], i) => `<label class="radio"><input type="radio" name="shares" value="${v}"${i === 0 ? ' checked' : ''}> ${l}</label>`).join('')}
+      </fieldset>
+      <div class="fld wide check"><label><input type="checkbox" name="adopted"> Adopted</label></div>`;
+  }
+  if (kind === 'partner') {
+    extra = `
+      <div class="fld"><label for="a-status">Relationship</label>
+        <select id="a-status" name="status"><option value="married">Married</option><option value="partnered">Partners</option><option value="engaged">Engaged</option><option value="separated">Separated</option><option value="divorced">Divorced</option><option value="widowed">Widowed</option></select></div>
+      <div class="fld"><label for="a-since">Since (year)</label><input id="a-since" name="since" placeholder="e.g. 2023"></div>`;
+  }
+
+  dialog.innerHTML = `
+    <form method="dialog" class="add-form">
+      <h2>${TITLES[kind]} <span>for ${name}</span></h2>
+      <fieldset class="gender-pick"><legend class="sr-only">Who</legend>
+        <label><input type="radio" name="gender" value="male"> ${m}</label>
+        <label><input type="radio" name="gender" value="female"> ${f}</label>
+        <label><input type="radio" name="gender" value="" checked> ${o}</label>
+      </fieldset>
+      <div class="grid2">
+        <div class="fld"><label for="a-given">Given name</label><input id="a-given" name="given" required autocomplete="off"></div>
+        <div class="fld"><label for="a-family">Family name</label><input id="a-family" name="family" value="${esc(famDefault)}" autocomplete="off"></div>
+        <div class="fld"><label for="a-born">Born</label><input id="a-born" name="born" placeholder="year or date"></div>
+        <div class="fld check"><label><input type="checkbox" name="deceased"> No longer living</label></div>
+        ${extra}
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" value="cancel" data-cancel>Cancel</button>
+        <button type="submit" class="btn primary" value="ok">Add to the tree</button>
+      </div>
+    </form>`;
+
+  const form = dialog.querySelector('form');
+  const typeSel = form.querySelector('#a-type');
+  const syncType = () =>
+    form.querySelectorAll('[data-show-for]').forEach((el) => {
+      el.hidden = typeSel && el.dataset.showFor !== typeSel.value;
+    });
+  if (typeSel && kind === 'parent') {
+    typeSel.addEventListener('change', syncType);
+    syncType();
+  }
+
+  return new Promise((resolve) => {
+    form.querySelector('[data-cancel]').addEventListener('click', () => dialog.close('cancel'));
+    form.addEventListener('submit', (e) => {
+      if (!form.given.value.trim()) {
+        e.preventDefault();
+        form.given.focus();
+      }
+    });
+    dialog.addEventListener(
+      'close',
+      () => {
+        if (dialog.returnValue !== 'ok') return resolve(null);
+        const fd = new FormData(form);
+        resolve(apply(kind, personId, fd));
+      },
+      { once: true },
+    );
+    dialog.returnValue = '';
+    dialog.showModal();
+    form.given.focus();
+  });
+}
+
+function apply(kind, personId, fd) {
+  return mutate(() => {
+    const nid = newPerson({
+      given: fd.get('given').trim(),
+      family: (fd.get('family') || '').trim(),
+      gender: fd.get('gender') || '',
+      born: (fd.get('born') || '').trim(),
+      living: !fd.get('deceased'),
+    });
+    if (kind === 'partner') {
+      newUnion([personId, nid], { status: fd.get('status'), since: (fd.get('since') || '').trim() });
+    }
+    if (kind === 'child') {
+      let uid = fd.get('with');
+      if (!uid || uid === 'none') uid = newUnion([personId]);
+      newLink(nid, uid, fd.get('type') || 'birth');
+    }
+    if (kind === 'sibling') {
+      const shares = fd.get('shares') || 'none';
+      const type = fd.get('adopted') ? 'adopted' : 'birth';
+      let uid;
+      if (shares.startsWith('u:')) uid = shares.slice(2);
+      else if (shares.startsWith('p:')) {
+        const pid = shares.slice(2);
+        uid = unionsOf(pid).find((u) => u.partners.length === 1)?.id || newUnion([pid]);
+      } else {
+        // no parents recorded: both children share an empty "parents unknown" union
+        uid = newUnion([]);
+        newLink(personId, uid, 'birth');
+      }
+      newLink(nid, uid, type);
+    }
+    if (kind === 'parent') {
+      const type = fd.get('type') || 'birth';
+      if (type === 'step') {
+        const of = fd.get('stepOf');
+        if (of) newUnion([of, nid], { status: 'married' });
+        else newLink(personId, newUnion([nid]), 'step');
+      } else {
+        const same = parentLinks(personId).find((x) => x.link.type === type);
+        if (same && same.union.partners.length < 2) {
+          same.union.partners.push(nid);
+          if (same.union.partners.length === 2 && !same.union.status) same.union.status = 'married';
+        } else {
+          newLink(personId, newUnion([nid]), type);
+        }
+      }
+    }
+    return nid;
+  });
+}

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Botanical ink</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Work+Sans:wght@400;500;600&family=Noto+Sans+Tamil:wght@500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#8A3E1E}a:hover{color:#5E2812}
+.bt-btn{font:500 13px 'Work Sans',sans-serif;color:#2A241D;background:transparent;border:1px solid #CBBC9E;border-radius:999px;padding:0 16px;height:36px;cursor:pointer}
+.bt-btn:hover{background:#EDE3CF}
+.bt-node{cursor:pointer}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:68px minmax(0,1fr);background:#F3ECDD;color:#2A241D;font-family:'Work Sans',sans-serif;overflow:hidden">
+
+<header style="grid-column:1 / span 2;display:flex;align-items:center;gap:28px;padding:0 28px;border-bottom:1px solid #D9CDB5;background:#F6F0E3">
+<div style="display:flex;align-items:baseline;gap:10px">
+<span style="font:italic 600 30px 'Cormorant Garamond',serif;letter-spacing:.01em">Vamsam</span>
+
+</div>
+<nav aria-label="View" style="display:flex;gap:6px">
+<button class="bt-btn" style="background:{{accent}};color:#FBF7EE;border-color:{{accent}}">Focus</button>
+<button class="bt-btn">Ancestors</button>
+<button class="bt-btn">Descendants</button>
+<button class="bt-btn">Everyone</button>
+</nav>
+<div style="display:flex;align-items:center;gap:10px;margin-left:auto">
+<label for="bt-rel" style="font-size:13px;color:#6B5F4F">How is</label>
+<select id="bt-rel" value="{{sel}}" onChange="{{onSel}}" style="font:500 14px 'Work Sans',sans-serif;height:36px;border:1px solid #CBBC9E;border-radius:8px;background:#FBF7EE;color:#2A241D;padding:0 10px">
+<sc-for list="{{opts}}" as="o" hint-placeholder-count="16"><option value="{{o.id}}">{{o.label}}</option></sc-for>
+</select>
+<span style="font-size:13px;color:#6B5F4F">related to you?</span>
+</div>
+<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#5E6B45">
+<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="#6E8B4E"></circle></svg>Saved on this computer
+</div>
+<button class="bt-btn" style="border-color:{{accent}};color:{{accent}}">Share family file</button>
+</header>
+
+<main style="position:relative;overflow:hidden">
+<svg viewBox="0 0 1060 832" width="1060" height="832" role="img" aria-label="Family tree, focused on Meera" style="display:block">
+<defs>
+<filter id="bt-wc" x="-25%" y="-25%" width="150%" height="150%"><feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="4" result="t"></feTurbulence><feDisplacementMap in="SourceGraphic" in2="t" scale="8" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap></filter>
+<filter id="bt-grain"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" seed="9"></feTurbulence><feColorMatrix values="0 0 0 0 0.17  0 0 0 0 0.14  0 0 0 0 0.11  0 0 0 0.55 0"></feColorMatrix></filter>
+</defs>
+<rect width="1060" height="832" filter="url(#bt-grain)" opacity="0.28"></rect>
+<g font-family="Work Sans, sans-serif" font-size="11" fill="#7A6D5B" letter-spacing="1.5">
+<text x="28" y="72">GRANDPARENTS</text>
+<text x="28" y="262">PARENTS</text>
+<text x="28" y="462">YOUR GENERATION</text>
+<text x="28" y="654">CHILDREN</text>
+</g>
+<sc-for list="{{childEdges}}" as="e" hint-placeholder-count="12">
+<path d="{{e.d}}" fill="none" stroke="{{e.color}}" stroke-width="7" stroke-linecap="round" opacity="{{e.halo}}"></path>
+<path d="{{e.d}}" fill="none" stroke="{{e.color}}" stroke-width="{{e.w}}" stroke-linecap="round" stroke-dasharray="{{e.dash}}" opacity="{{e.op}}"></path>
+</sc-for>
+<sc-for list="{{partnerEdges}}" as="e" hint-placeholder-count="6">
+<path d="{{e.d1}}" stroke="{{e.color}}" stroke-width="1.6" stroke-dasharray="{{e.dash}}" opacity="{{e.op}}"></path>
+<path d="{{e.d2}}" stroke="{{e.color}}" stroke-width="1.6" stroke-dasharray="{{e.dash}}" opacity="{{e.op}}"></path>
+</sc-for>
+<sc-for list="{{nodes}}" as="n" hint-placeholder-count="16">
+<g class="bt-node" onClick="{{n.pick}}" opacity="{{n.op}}">
+<circle cx="{{n.x}}" cy="{{n.y}}" r="{{n.ringR}}" fill="none" stroke="#2A241D" stroke-width="1.3" stroke-dasharray="5 5" opacity="{{n.selOp}}"></circle>
+<circle cx="{{n.x}}" cy="{{n.y}}" r="{{n.decR}}" fill="none" stroke="#7A6D5B" stroke-width="1" opacity="{{n.decOp}}"></circle>
+<circle cx="{{n.x}}" cy="{{n.y}}" r="34" fill="{{n.fill}}" filter="url(#bt-wc)" opacity="{{n.fillOp}}"></circle>
+<circle cx="{{n.x}}" cy="{{n.y}}" r="33" fill="none" stroke="#2A241D" stroke-width="{{n.sw}}" opacity="0.6"></circle>
+<text x="{{n.x}}" y="{{n.iy}}" text-anchor="middle" font-family="Cormorant Garamond, serif" font-style="italic" font-weight="600" font-size="28" fill="#2A241D">{{n.init}}</text>
+<text x="{{n.x}}" y="{{n.ly}}" text-anchor="middle" font-family="Work Sans, sans-serif" font-size="13" font-weight="500" fill="#2A241D">{{n.f}}</text>
+</g>
+</sc-for>
+</svg>
+
+<div style="position:absolute;left:24px;bottom:22px;background:#F8F3E9;border:1px solid #D9CDB5;border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px 22px;font-size:12px;color:#3D352B;width:330px;box-sizing:border-box">
+<div style="display:flex;align-items:center;gap:8px"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="{{wash.p}}"></circle></svg>Father’s side</div>
+<div style="display:flex;align-items:center;gap:8px"><svg width="28" height="8" aria-hidden="true"><path d="M1 4H27" stroke="#2A241D" stroke-width="2"></path></svg>Birth</div>
+<div style="display:flex;align-items:center;gap:8px"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="{{wash.m}}"></circle></svg>Mother’s side</div>
+<div style="display:flex;align-items:center;gap:8px"><svg width="28" height="8" aria-hidden="true"><path d="M1 4H27" stroke="#2A241D" stroke-width="2" stroke-dasharray="5 4"></path></svg>Adopted</div>
+<div style="display:flex;align-items:center;gap:8px"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="{{wash.c}}"></circle></svg>You &amp; siblings</div>
+<div style="display:flex;align-items:center;gap:8px"><svg width="28" height="10" aria-hidden="true"><path d="M1 3H27M1 7H27" stroke="#2A241D" stroke-width="1.4"></path></svg>Married</div>
+<div style="display:flex;align-items:center;gap:8px"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="{{wash.in}}"></circle></svg>Married in</div>
+<div style="display:flex;align-items:center;gap:8px"><svg width="28" height="10" aria-hidden="true"><path d="M1 3H27M1 7H27" stroke="#2A241D" stroke-width="1.4" stroke-dasharray="5 4"></path></svg>Divorced</div>
+</div>
+
+<div style="position:absolute;right:22px;bottom:22px;display:flex;flex-direction:column;gap:6px">
+<button aria-label="Zoom in" class="bt-btn" style="width:44px;height:44px;padding:0;background:#F8F3E9;font-size:20px">+</button>
+<button aria-label="Zoom out" class="bt-btn" style="width:44px;height:44px;padding:0;background:#F8F3E9;font-size:20px">−</button>
+<button aria-label="Center on me" class="bt-btn" style="width:44px;height:44px;padding:0;background:#F8F3E9"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#2A241D" stroke-width="1.5" aria-hidden="true"><circle cx="9" cy="9" r="3"></circle><path d="M9 1v3M9 14v3M1 9h3M14 9h3"></path></svg></button>
+</div>
+</main>
+
+<aside style="border-left:1px solid #D9CDB5;background:#F8F3E9;padding:26px 28px;overflow:auto;display:flex;flex-direction:column;gap:20px;box-sizing:border-box">
+<div style="display:flex;gap:16px;align-items:center">
+<div style="width:80px;height:80px;flex:none;border-radius:50%;background:{{pfill}};display:flex;align-items:center;justify-content:center;font:italic 600 36px 'Cormorant Garamond',serif;box-shadow:inset 0 0 0 1.5px rgba(42,36,29,.55)">{{pinit}}</div>
+<div style="min-width:0">
+<h2 style="margin:0;font:600 28px/1.1 'Cormorant Garamond',serif">{{p.n}}</h2>
+<div style="font-size:13px;color:#6B5F4F;margin-top:6px">{{p.yrs}} · {{p.place}}</div>
+</div>
+</div>
+
+<div style="border-top:1px solid #D9CDB5;border-bottom:1px solid #D9CDB5;padding:16px 0;display:flex;flex-direction:column;gap:6px">
+<div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7A6D5B">Relationship to you</div>
+<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+<span style="font:italic 600 32px/1.1 'Cormorant Garamond',serif;color:{{accent}}">{{p.term}}</span>
+<sc-if value="{{showTamil}}" hint-placeholder-val="{{ true }}"><span lang="ta" style="font:500 18px 'Noto Sans Tamil',sans-serif;color:{{accent}}">{{p.ta}}</span></sc-if>
+</div>
+<div style="font-size:14px">{{p.rel}}</div>
+<div style="font-size:12px;color:#6B5F4F;margin-top:4px">{{pathText}}</div>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:10px">
+<h3 style="margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7A6D5B;font-weight:500">Contact</h3>
+<button class="bt-btn" style="justify-content:flex-start;display:flex;align-items:center;gap:10px;border-style:dashed;border-radius:10px;height:40px"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#2A241D" stroke-width="1.4" aria-hidden="true"><path d="M3 2h3l1.5 3.5-2 1.2a8 8 0 0 0 3.8 3.8l1.2-2L14 10v3a1 1 0 0 1-1 1A11 11 0 0 1 2 3a1 1 0 0 1 1-1z"></path></svg>Add phone</button>
+<button class="bt-btn" style="justify-content:flex-start;display:flex;align-items:center;gap:10px;border-style:dashed;border-radius:10px;height:40px"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#2A241D" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="3" width="13" height="10" rx="1.5"></rect><path d="M2 4l6 5 6-5"></path></svg>Add email</button>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<h3 style="margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7A6D5B;font-weight:500">Notes</h3>
+<p style="margin:0;font:italic 500 18px/1.35 'Cormorant Garamond',serif;color:#3D352B">{{pnote}}</p>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:10px">
+<h3 style="margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7A6D5B;font-weight:500">Photos</h3>
+<div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px">
+<div style="aspect-ratio:1;border-radius:10px;background:#E9DFCB"></div>
+<div style="aspect-ratio:1;border-radius:10px;background:#E2D6BE"></div>
+<div style="aspect-ratio:1;border-radius:10px;background:#EDE5D4"></div>
+</div>
+<button class="bt-btn" style="height:40px">Import from Google Photos</button>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:10px;margin-top:auto">
+<h3 style="margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7A6D5B;font-weight:500">Add a relative to {{p.f}}</h3>
+<div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:6px">
+<button class="bt-btn" style="padding:0;height:44px">Parent</button>
+<button class="bt-btn" style="padding:0;height:44px">Child</button>
+<button class="bt-btn" style="padding:0;height:44px">Sibling</button>
+<button class="bt-btn" style="padding:0;height:44px">Partner</button>
+</div>
+</section>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"palette":{"editor":"enum","options":["original","indigo","temple","archive"],"default":"original"},"showTamil":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":900}}'>
+const P={
+krishnan:{n:'Krishnan Raman',f:'Krishnan',yrs:'1938 – 2015',place:'Madurai, India',rel:'Paternal grandfather',term:'Thatha',ta:'தாத்தா',side:'p',x:270,y:130,dec:true},
+lakshmi:{n:'Lakshmi Raman',f:'Lakshmi',yrs:'b. 1942',place:'Madurai, India',rel:'Paternal grandmother',term:'Paati',ta:'பாட்டி',side:'p',x:390,y:130},
+robert:{n:'Robert Hale',f:'Robert',yrs:'b. 1940',place:'Leeds, UK',rel:'Maternal grandfather',term:'Grandpa',ta:'தாத்தா',side:'m',x:750,y:130},
+margaret:{n:'Margaret Hale',f:'Margaret',yrs:'1943 – 2019',place:'Leeds, UK',rel:'Maternal grandmother',term:'Grandma',ta:'பாட்டி',side:'m',x:870,y:130,dec:true},
+kavitha:{n:'Kavitha Suresh',f:'Kavitha',yrs:'b. 1966',place:'Chennai, India',rel:'Father’s sister',term:'Athai',ta:'அத்தை',side:'p',x:160,y:320,note:'Makes the murukku every Deepavali. Ask her about the old Madurai house.'},
+suresh:{n:'Suresh Kumar',f:'Suresh',yrs:'b. 1963',place:'Chennai, India',rel:'Father’s sister’s husband',term:'Mama',ta:'மாமா',side:'in',x:270,y:320},
+vijay:{n:'Vijay Raman',f:'Vijay',yrs:'b. 1969',place:'Toronto, Canada',rel:'Father',term:'Appa',ta:'அப்பா',side:'p',x:450,y:320},
+anne:{n:'Anne Raman (née Hale)',f:'Anne',yrs:'b. 1971',place:'Toronto, Canada',rel:'Mother',term:'Amma',ta:'அம்மா',side:'m',x:590,y:320},
+david:{n:'David Hale',f:'David',yrs:'b. 1974',place:'Manchester, UK',rel:'Mother’s brother',term:'Mama',ta:'மாமா',side:'m',x:830,y:320},
+claire:{n:'Claire Bennett',f:'Claire',yrs:'b. 1976',place:'Manchester, UK',rel:'Uncle’s former wife · divorced 2012',term:'Mami',ta:'மாமி',side:'in',x:950,y:320},
+priya:{n:'Priya Suresh',f:'Priya',yrs:'b. 1994',place:'Chennai, India',rel:'Cousin · father’s sister’s daughter',term:'Athai magal',ta:'அத்தை மகள்',side:'p',x:215,y:520,note:'Cross-cousin. Lives two streets from Athai; teaches Bharatanatyam.'},
+arun:{n:'Arun Raman',f:'Arun',yrs:'b. 1995',place:'Toronto, Canada',rel:'Elder brother',term:'Anna',ta:'அண்ணா',side:'c',x:450,y:520},
+meera:{n:'Meera Raman',f:'Meera',yrs:'b. 1998',place:'Toronto, Canada',rel:'This is you',term:'You',ta:'நான்',side:'c',x:590,y:520,note:'The tree grows out from here.'},
+daniel:{n:'Daniel Okafor',f:'Daniel',yrs:'b. 1997',place:'Toronto, Canada',rel:'Husband · married 2023',term:'Kanavar',ta:'கணவர்',side:'in',x:720,y:520},
+sam:{n:'Sam Hale',f:'Sam',yrs:'b. 2005',place:'Manchester, UK',rel:'Cousin · mother’s brother’s son · adopted',term:'Mama magan',ta:'மாமா மகன்',side:'m',x:890,y:520},
+maya:{n:'Maya Okafor-Raman',f:'Maya',yrs:'b. 2025',place:'Toronto, Canada',rel:'Daughter',term:'Magal',ta:'மகள்',side:'c',x:655,y:712}
+};
+const U=[
+{a:'krishnan',b:'lakshmi',s:'married',k:[['kavitha','bio'],['vijay','bio']]},
+{a:'robert',b:'margaret',s:'married',k:[['anne','bio'],['david','bio']]},
+{a:'kavitha',b:'suresh',s:'married',k:[['priya','bio']]},
+{a:'vijay',b:'anne',s:'married',k:[['arun','bio'],['meera','bio']]},
+{a:'david',b:'claire',s:'divorced',k:[['sam','adopted']]},
+{a:'meera',b:'daniel',s:'married',k:[['maya','bio']]}
+];
+function famBuild(sel,R){
+const adj={},add=(a,b)=>{(adj[a]=adj[a]||[]).push(b);(adj[b]=adj[b]||[]).push(a)};
+U.forEach(u=>{u.k.forEach(k=>{add(u.a,k[0]);add(u.b,k[0])})});
+U.forEach(u=>add(u.a,u.b));
+const prev={meera:null},q=['meera'];
+while(q.length){const c=q.shift();if(c===sel)break;(adj[c]||[]).forEach(n=>{if(!(n in prev)){prev[n]=c;q.push(n)}})}
+const chain=[];let c=sel;while(c){chain.unshift(c);c=prev[c]}
+const on=new Set(chain),focus=chain.length>1;
+const nodes=Object.keys(P).map(id=>{const p=P[id];return{id,x:p.x,y:p.y,f:p.f,init:p.f[0],side:p.side,dec:!!p.dec,on:on.has(id),sel:id===sel,self:id==='meera',dim:focus&&!on.has(id)}});
+const partner=[],child=[];
+U.forEach(u=>{const a=P[u.a],b=P[u.b],mx=(a.x+b.x)/2,y=a.y,pOn=on.has(u.a)&&on.has(u.b);
+partner.push({status:u.s,side:a.side==='in'?b.side:a.side,on:pOn,dim:focus&&!pOn,d1:'M'+(a.x+R)+' '+(y-3)+'H'+(b.x-R),d2:'M'+(a.x+R)+' '+(y+3)+'H'+(b.x-R),x1:a.x+R,x2:b.x-R,y,mx});
+u.k.forEach(([k,t])=>{const ch=P[k],ty=ch.y-R,eOn=on.has(k)&&(on.has(u.a)||on.has(u.b));
+child.push({type:t,side:ch.side,on:eOn,dim:focus&&!eOn,d:'M'+mx+' '+(y+4)+'C'+mx+' '+(y+95)+' '+ch.x+' '+(ty-95)+' '+ch.x+' '+ty,mx,y,cx:ch.x,cy:ty})})});
+return{nodes,partner,child,chain,person:P[sel]};
+}
+class Component extends DCLogic {
+constructor(p){super(p);this.state={sel:'priya'}}
+renderVals(){
+const sel=this.state.sel,F=famBuild(sel,34);
+const PAL={
+original:{accent:'#8A3E1E',ink:{p:'#8A3E1E',m:'#3F5E2B',c:'#8C6416',in:'#3E5A72'},wash:{p:'#E3A98A',m:'#B5CC98',c:'#E8C77E',in:'#B7C8D7'}},
+indigo:{accent:'#26457A',ink:{p:'#9A6508',m:'#26457A',c:'#A23A27',in:'#4F6A4A'},wash:{p:'#F0CF83',m:'#AFC1E0',c:'#EDB0A0',in:'#C5D3B8'}},
+temple:{accent:'#8E2224',ink:{p:'#8E2224',m:'#16605F',c:'#94600A',in:'#574D6B'},wash:{p:'#EBA8A0',m:'#9FD0CA',c:'#F2CB86',in:'#CEC6DB'}},
+archive:{accent:'#5C4632',ink:{p:'#7E4A33',m:'#45596A',c:'#6E6126',in:'#7D525A'},wash:{p:'#DDBBA6',m:'#C2CCD4',c:'#DCD09F',in:'#E0C3C6'}}
+};
+const pal=PAL[this.props.palette??'original']||PAL.original,ink=pal.ink,wash=pal.wash;
+const p=F.person;
+return{
+accent:pal.accent,wash,
+sel,showTamil:this.props.showTamil??true,
+onSel:e=>this.setState({sel:e.target.value}),
+opts:Object.keys(P).map(id=>({id,label:P[id].n})),
+nodes:F.nodes.map(n=>({...n,fill:wash[n.side],op:n.dim?0.32:1,fillOp:n.dec?0.55:0.95,selOp:n.sel?1:0,decOp:n.dec?0.9:0,decR:39,ringR:45,sw:n.self?2.4:1.1,iy:n.y+9,ly:n.y+56,pick:()=>this.setState({sel:n.id})})),
+childEdges:F.child.map(e=>({...e,color:ink[e.side],w:e.on?3:1.6,op:e.dim?0.22:(e.on?1:0.7),halo:e.on?0.18:0,dash:e.type==='adopted'?'7 6':'none'})),
+partnerEdges:F.partner.map(e=>({...e,color:ink[e.side],op:e.dim?0.22:0.85,dash:e.status==='divorced'?'6 5':'none'})),
+p,pinit:p.f[0],pfill:wash[p.side],pnote:p.note||'No stories yet. Add a memory, a recipe, or something they always say.',
+pathText:F.chain.length>1?'Path: '+F.chain.map(id=>P[id].f).join(' → '):'Everyone else is placed relative to you.'
+};
+}
+}
+</script>
+</body>
+</html>

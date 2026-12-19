@@ -1,0 +1,309 @@
+// The right-hand panel: who this is, what you call them, their details and family links.
+
+import {
+  S, P, mutate, shortName, fullName, initial, yearsLabel, parentLinks, partnersOf, childrenOf, siblingsOf,
+  removePerson, pruneUnions, unionsOf, setSelf,
+} from './model.js';
+import { relate } from './kinship.js';
+import { esc, INK, SEAL } from './tree.js';
+
+const LINK_TYPES = [
+  ['birth', 'Birth'],
+  ['adopted', 'Adopted'],
+  ['step', 'Step'],
+  ['foster', 'Foster'],
+  ['guardian', 'Guardian'],
+];
+const STATUSES = [
+  ['married', 'Married'],
+  ['partnered', 'Partners'],
+  ['engaged', 'Engaged'],
+  ['separated', 'Separated'],
+  ['divorced', 'Divorced'],
+  ['widowed', 'Widowed'],
+];
+const opts = (list, cur) =>
+  list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('');
+
+const LOCK = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>`;
+
+function field(id, key, label, { type = 'text', placeholder = '', wide = false, list = '' } = {}) {
+  const p = P(id);
+  const v = esc(p[key] ?? '');
+  const inputId = `f-${key}`;
+  const control =
+    type === 'textarea'
+      ? `<textarea id="${inputId}" data-field="${key}" rows="4" placeholder="${esc(placeholder)}">${v}</textarea>`
+      : `<input id="${inputId}" data-field="${key}" type="${type}" value="${v}" placeholder="${esc(placeholder)}"${list ? ` list="${list}"` : ''}>`;
+  return `<div class="fld${wide ? ' wide' : ''}"><label for="${inputId}">${label}</label>${control}</div>`;
+}
+
+function personRow(pid, extra = '') {
+  const p = P(pid);
+  return `<div class="link-row"><button class="link-name" data-goto="${esc(pid)}">${esc(fullName(p))}</button>${extra}</div>`;
+}
+
+/** Renders the panel for `id`. `ctx` has selfId, showTamil, and the callbacks below. */
+export function renderPanel(el, id, ctx) {
+  const p = P(id);
+  if (!p) {
+    el.innerHTML = '<p class="empty">Select someone in the tree.</p>';
+    return;
+  }
+  const self = ctx.selfId;
+  const isSelf = id === self;
+  const rel = relate(self, id) || { en: '', detail: '', path: [] };
+  const side = ctx.sides.get(id) || 'in';
+  const ink = INK[side];
+  const main = ctx.showTamil && rel.ta?.latin ? rel.ta.latin : rel.en;
+  const second = ctx.showTamil && rel.ta?.latin ? [rel.en, rel.detail].filter(Boolean).join(' · ') : rel.detail;
+  const pathText = rel.path?.length > 1 ? rel.path.map((x) => shortName(P(x))).join(' → ') : isSelf ? 'Every line is drawn from you.' : '';
+  const place = p.livesIn || p.birthPlace || '';
+  const sub = [yearsLabel(p), place].filter(Boolean).join(' · ');
+  const photo = p.hasPhoto && S.photos[id];
+
+  const parents = parentLinks(id);
+  const partners = partnersOf(id);
+  const kids = childrenOf(id);
+  const sibs = [...siblingsOf(id)];
+
+  el.innerHTML = `
+  <div class="p-head">
+    <button class="avatar" data-act="photo" style="--ink:${ink}" aria-label="${photo ? 'Change' : 'Add'} profile photo">
+      ${photo ? `<img src="${photo}" alt="">` : `<span>${esc(initial(p))}</span>`}
+    </button>
+    <div class="p-title">
+      <h2>${esc(fullName(p))}</h2>
+      ${sub ? `<p class="sub">${esc(sub)}</p>` : ''}
+    </div>
+  </div>
+
+  ${self ? '' : `<div class="whoami-note">
+    <p>Tell Vamsam which person is you, and it will work out what you call everyone.</p>
+    <button class="btn primary" data-act="whoami">Choose who I am</button>
+  </div>`}
+  <div class="rel"${self ? '' : ' hidden'}>
+    <div class="seal-big" style="background:${SEAL}">${esc(initial(p))}</div>
+    <div class="rel-body">
+      <div class="term-line"><span class="term">${esc(main)}</span>${ctx.showTamil && rel.ta?.script ? `<span class="ta" lang="ta">${esc(rel.ta.script)}</span>` : ''}</div>
+      ${second ? `<div class="rel-en">${esc(second)}</div>` : ''}
+      ${pathText ? `<div class="path">${esc(pathText)}</div>` : ''}
+    </div>
+  </div>
+
+  <section class="add">
+    <h3>Add a relative to ${esc(shortName(p))}</h3>
+    <div class="add-grid">
+      <button class="btn" data-add="parent">Parent</button>
+      <button class="btn" data-add="child">Child</button>
+      <button class="btn" data-add="sibling">Sibling</button>
+      <button class="btn" data-add="partner">Partner</button>
+    </div>
+  </section>
+
+  <details open>
+    <summary>Details</summary>
+    <div class="grid2">
+      ${field(id, 'given', 'Given name')}
+      ${field(id, 'family', 'Family name')}
+      ${field(id, 'birthName', 'Birth / maiden name')}
+      ${field(id, 'nickname', 'Nickname')}
+      ${field(id, 'nativeName', 'Name in Tamil / native script', { wide: true })}
+      <div class="fld"><label for="f-gender">Gender</label>
+        <select id="f-gender" data-field="gender">${opts([['', '—'], ['male', 'Male'], ['female', 'Female'], ['other', 'Other']], p.gender || '')}</select></div>
+      ${field(id, 'born', 'Born', { placeholder: 'e.g. 1966 or c. 1920' })}
+      ${field(id, 'birthPlace', 'Birthplace')}
+      ${field(id, 'livesIn', 'Lives in')}
+      ${field(id, 'placesLived', 'Places lived before', { wide: true, placeholder: 'Madurai, Chennai…' })}
+      <div class="fld wide check"><label><input type="checkbox" data-field="living"${p.living === false ? '' : ' checked'}> Living</label></div>
+      ${p.living === false ? field(id, 'died', 'Died', { placeholder: 'year or date' }) + field(id, 'deathPlace', 'Place of death') : ''}
+    </div>
+  </details>
+
+  <details>
+    <summary>Contact <small>shared with family</small></summary>
+    <div class="grid2">
+      ${field(id, 'phone', 'Phone', { type: 'tel', wide: true })}
+      ${field(id, 'email', 'Email', { type: 'email', wide: true })}
+      ${field(id, 'address', 'Address', { wide: true })}
+    </div>
+  </details>
+
+  <details open>
+    <summary>Notes <small>${LOCK} private · never shared</small></summary>
+    ${field(id, 'notes', '<span class="sr-only">Notes</span>', { type: 'textarea', placeholder: 'A memory, a recipe, something they always say…' })}
+  </details>
+
+  ${
+    isSelf
+      ? ''
+      : `<details>
+    <summary>What you call them</summary>
+    <p class="hint">Tamil terms differ between families. Write yours here and it will be used instead.</p>
+    <div class="grid2">
+      ${field(id, 'callLatin', 'In English letters', { placeholder: rel.ta?.latin || 'e.g. Periyamma' })}
+      ${field(id, 'callTamil', 'In Tamil script', { placeholder: rel.ta?.script || 'e.g. பெரியம்மா' })}
+    </div>
+  </details>`
+  }
+
+  <details open>
+    <summary>Family links</summary>
+    <div class="links">
+      <h4>Parents</h4>
+      ${
+        parents.length
+          ? parents
+              .map(({ link, union }) =>
+                union.partners.length
+                  ? union.partners
+                      .map((pid) =>
+                        personRow(
+                          pid,
+                          `<select data-linktype="${esc(link.id)}" aria-label="How ${esc(shortName(P(pid)))} is a parent">${opts(LINK_TYPES, link.type)}</select>`,
+                        ),
+                      )
+                      .join('')
+                  : '<p class="muted">Parents not in the tree yet</p>',
+              )
+              .join('') + parents.map(({ link }) => `<button class="text-btn" data-unlink="${esc(link.id)}">Unlink these parents</button>`).join('')
+          : '<p class="muted">None yet</p>'
+      }
+      <h4>Partners</h4>
+      ${
+        partners.length
+          ? partners
+              .map(({ id: pid, union }) =>
+                personRow(
+                  pid,
+                  `<select data-status="${esc(union.id)}" aria-label="Relationship with ${esc(shortName(P(pid)))}">${opts(STATUSES, union.status || 'married')}</select>
+                   <input class="since" data-since="${esc(union.id)}" value="${esc(union.since || '')}" placeholder="since" aria-label="Since">
+                   <button class="text-btn" data-unpartner="${esc(union.id)}" aria-label="Unlink ${esc(shortName(P(pid)))}">Unlink</button>`,
+                ),
+              )
+              .join('')
+          : '<p class="muted">None yet</p>'
+      }
+      <h4>Children</h4>
+      ${kids.length ? kids.map((k) => personRow(k.id, `<span class="tag">${k.type === 'birth' ? '' : esc(k.type)}</span>`)).join('') : '<p class="muted">None yet</p>'}
+      <h4>Siblings</h4>
+      ${sibs.length ? sibs.map(([sid, kind]) => personRow(sid, kind === 'half' ? '<span class="tag">half</span>' : '')).join('') : '<p class="muted">None yet</p>'}
+    </div>
+  </details>
+
+  <div class="p-foot">
+    ${isSelf ? '' : `<button class="text-btn" data-act="setself">This is me</button>`}
+    <button class="text-btn danger" data-act="delete"${isSelf && Object.keys(S.people).length > 1 ? ' disabled title="You can’t remove yourself while others are in the tree"' : ''}>Remove ${esc(shortName(p))} from the tree</button>
+  </div>
+  <input type="file" accept="image/*" hidden data-photo-input>
+  `;
+
+  bind(el, id, ctx);
+}
+
+function bind(el, id, ctx) {
+  el.querySelectorAll('[data-field]').forEach((inp) => {
+    const key = inp.dataset.field;
+    const evt = inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input';
+    inp.addEventListener(evt, () => {
+      const val = inp.type === 'checkbox' ? inp.checked : inp.value;
+      mutate((s) => {
+        s.people[id][key] = val;
+      }, { key: `${id}.${key}` });
+      // structural fields need the panel redrawn; text fields only the tree
+      ctx.onChange(key === 'living' || key === 'gender' || key === 'born');
+    });
+  });
+  el.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => ctx.onSelect(b.dataset.goto, true)));
+  el.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => ctx.onAdd(b.dataset.add, id)));
+  el.querySelectorAll('[data-linktype]').forEach((s) =>
+    s.addEventListener('change', () => {
+      mutate((st) => {
+        st.links[s.dataset.linktype].type = s.value;
+      });
+      ctx.onChange(true);
+    }),
+  );
+  el.querySelectorAll('[data-status]').forEach((s) =>
+    s.addEventListener('change', () => {
+      mutate((st) => {
+        st.unions[s.dataset.status].status = s.value;
+      });
+      ctx.onChange(true);
+    }),
+  );
+  el.querySelectorAll('[data-since]').forEach((s) =>
+    s.addEventListener('input', () => {
+      mutate((st) => {
+        st.unions[s.dataset.since].since = s.value;
+      }, { key: `since.${s.dataset.since}` });
+    }),
+  );
+  el.querySelectorAll('[data-unlink]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!(await ctx.confirm(`Unlink ${shortName(P(id))} from these parents? The parents stay in the tree.`, 'Unlink'))) return;
+      mutate((st) => {
+        delete st.links[b.dataset.unlink];
+        pruneUnions();
+      });
+      ctx.onChange(true);
+    }),
+  );
+  el.querySelectorAll('[data-unpartner]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!(await ctx.confirm('Unlink this partner? Both people stay in the tree, and any children keep both parents.', 'Unlink'))) return;
+      mutate((st) => {
+        const u = st.unions[b.dataset.unpartner];
+        // keep the couple for their children; otherwise remove it
+        const hasKids = Object.values(st.links).some((l) => l.union === u.id);
+        if (hasKids) u.status = 'separated';
+        else delete st.unions[u.id];
+      });
+      ctx.onChange(true);
+    }),
+  );
+
+  const fileInput = el.querySelector('[data-photo-input]');
+  el.querySelector('[data-act="photo"]').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files[0];
+    if (!f) return;
+    const url = await shrinkImage(f, 480);
+    mutate((st) => {
+      st.photos[id] = url;
+      st.people[id].hasPhoto = true;
+    });
+    ctx.onChange(true);
+  });
+
+  el.querySelector('[data-act="whoami"]')?.addEventListener('click', () => ctx.onWhoAmI());
+  el.querySelector('[data-act="setself"]')?.addEventListener('click', () => {
+    setSelf(id);
+    ctx.onChange(true);
+  });
+  el.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
+    const name = shortName(P(id));
+    const others = unionsOf(id).length + parentLinks(id).length;
+    if (!(await ctx.confirm(`Remove ${name} from the tree?${others ? ' Their family links will be removed too.' : ''} You can undo this with Ctrl+Z.`, `Remove ${name}`))) return;
+    mutate(() => removePerson(id));
+    ctx.onRemoved(id);
+  });
+}
+
+/** Resizes a picked image to a square-ish JPEG so family files stay small. */
+function shrinkImage(file, max) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}

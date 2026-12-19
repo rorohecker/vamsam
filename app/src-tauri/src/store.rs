@@ -1,0 +1,477 @@
+//! On-disk layout (inside the app's data folder):
+//!
+//! ```text
+//! trees/<tree-id>/tree.db            one SQLite file per family tree
+//! trees/<tree-id>/versions/<ts>__<kind>.db   up to 3 restorable full copies
+//! trash/<tree-id>-<ts>/              deleted trees (moved, not destroyed)
+//! local.json                         this computer's own settings (who you are, text size…)
+//! ```
+//!
+//! A family file (`.vamsam`) is simply a compacted copy of `tree.db`. "Share" copies have
+//! private notes, personal terms and the change history removed.
+
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const TABLES: [&str; 5] = ["people", "unions", "links", "photos", "meta"];
+pub const MAX_VERSIONS: usize = 3;
+/// Fields that never leave this computer in a shared family file.
+const PRIVATE_FIELDS: [&str; 3] = ["notes", "callLatin", "callTamil"];
+/// Automatic versions are taken when a tree is opened, at most this often.
+const AUTO_VERSION_EVERY_MS: i64 = 60 * 60 * 1000;
+
+pub type Res<T> = Result<T, String>;
+fn e<E: std::fmt::Display>(x: E) -> String {
+    x.to_string()
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+pub fn new_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    // RandomState is seeded randomly, so this is unique enough for local ids
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_i64(now_ms());
+    format!("{:x}{:012x}", now_ms(), h.finish() & 0xffff_ffff_ffff)
+}
+
+pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    for t in TABLES {
+        conn.execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS {t} (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL);"
+        ))?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS changelog (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, tbl TEXT NOT NULL,
+            entity_id TEXT NOT NULL, action TEXT NOT NULL, data TEXT);",
+    )?;
+    Ok(conn)
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct TreeInfo {
+    pub id: String,
+    pub name: String,
+    pub uid: String,
+    pub people: i64,
+    pub updated: i64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct VersionInfo {
+    pub id: String,
+    pub ts: i64,
+    pub kind: String,
+    pub people: i64,
+}
+
+fn read_info(conn: &Connection) -> (String, String) {
+    let raw: Option<String> = conn
+        .query_row("SELECT data FROM meta WHERE id = 'info'", [], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten();
+    let v: serde_json::Value = raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    (
+        v.get("name").and_then(|x| x.as_str()).unwrap_or("Family tree").to_string(),
+        v.get("uid").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+    )
+}
+
+fn write_info(conn: &Connection, name: &str, uid: &str) -> rusqlite::Result<()> {
+    let data = serde_json::json!({ "id": "info", "name": name, "uid": uid }).to_string();
+    conn.execute(
+        "INSERT INTO meta (id, data, updated_at) VALUES ('info', ?1, ?2)
+         ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        params![data, now_ms()],
+    )?;
+    Ok(())
+}
+
+fn people_count(conn: &Connection) -> i64 {
+    conn.query_row("SELECT COUNT(*) FROM people", [], |r| r.get(0)).unwrap_or(0)
+}
+
+fn last_updated(conn: &Connection) -> i64 {
+    TABLES
+        .iter()
+        .filter_map(|t| conn.query_row(&format!("SELECT MAX(updated_at) FROM {t}"), [], |r| r.get::<_, Option<i64>>(0)).ok().flatten())
+        .max()
+        .unwrap_or(0)
+}
+
+/// Copies a whole database (including anything still in its WAL) into a fresh, compact file.
+fn vacuum_into(conn: &Connection, dest: &Path) -> Res<()> {
+    if dest.exists() {
+        fs::remove_file(dest).map_err(e)?;
+    }
+    conn.execute("VACUUM INTO ?1", params![dest.to_string_lossy()]).map_err(e)?;
+    Ok(())
+}
+
+fn remove_db_files(path: &Path) {
+    for suffix in ["", "-wal", "-shm"] {
+        let p = PathBuf::from(format!("{}{}", path.to_string_lossy(), suffix));
+        let _ = fs::remove_file(p);
+    }
+}
+
+pub struct Store {
+    pub root: PathBuf,
+}
+
+impl Store {
+    pub fn new(root: PathBuf) -> Res<Self> {
+        fs::create_dir_all(root.join("trees")).map_err(e)?;
+        let s = Store { root };
+        s.migrate_legacy()?;
+        Ok(s)
+    }
+
+    /// Version 0.1 kept a single `vamsam.db` in the data folder; move it into `trees/`.
+    fn migrate_legacy(&self) -> Res<()> {
+        let legacy = self.root.join("vamsam.db");
+        if !legacy.exists() {
+            return Ok(());
+        }
+        let conn = open_db(&legacy).map_err(e)?;
+        if people_count(&conn) > 0 {
+            let id = new_id();
+            fs::create_dir_all(self.tree_dir(&id)).map_err(e)?;
+            vacuum_into(&conn, &self.tree_db(&id))?;
+            let c2 = open_db(&self.tree_db(&id)).map_err(e)?;
+            write_info(&c2, "My family", &new_id()).map_err(e)?;
+        }
+        drop(conn);
+        remove_db_files(&legacy);
+        Ok(())
+    }
+
+    pub fn tree_dir(&self, id: &str) -> PathBuf {
+        self.root.join("trees").join(id)
+    }
+    pub fn tree_db(&self, id: &str) -> PathBuf {
+        self.tree_dir(id).join("tree.db")
+    }
+    fn versions_dir(&self, id: &str) -> PathBuf {
+        self.tree_dir(id).join("versions")
+    }
+    fn check_id(id: &str) -> Res<()> {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err("bad id".into());
+        }
+        Ok(())
+    }
+
+    pub fn info(&self, id: &str) -> Res<TreeInfo> {
+        Self::check_id(id)?;
+        let conn = Connection::open_with_flags(self.tree_db(id), OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(e)?;
+        let (name, uid) = read_info(&conn);
+        Ok(TreeInfo { id: id.into(), name, uid, people: people_count(&conn), updated: last_updated(&conn) })
+    }
+
+    pub fn list_trees(&self) -> Res<Vec<TreeInfo>> {
+        let mut out = vec![];
+        for entry in fs::read_dir(self.root.join("trees")).map_err(e)? {
+            let entry = entry.map_err(e)?;
+            let id = entry.file_name().to_string_lossy().to_string();
+            if self.tree_db(&id).exists() {
+                if let Ok(i) = self.info(&id) {
+                    out.push(i);
+                }
+            }
+        }
+        out.sort_by(|a, b| b.updated.cmp(&a.updated));
+        Ok(out)
+    }
+
+    pub fn create_tree(&self, name: &str) -> Res<String> {
+        let id = new_id();
+        fs::create_dir_all(self.tree_dir(&id)).map_err(e)?;
+        let conn = open_db(&self.tree_db(&id)).map_err(e)?;
+        write_info(&conn, name, &new_id()).map_err(e)?;
+        Ok(id)
+    }
+
+    pub fn duplicate_tree(&self, conn: &Connection, name: &str) -> Res<String> {
+        let id = new_id();
+        fs::create_dir_all(self.tree_dir(&id)).map_err(e)?;
+        vacuum_into(conn, &self.tree_db(&id))?;
+        let c2 = open_db(&self.tree_db(&id)).map_err(e)?;
+        // a duplicate is a new, separate tree
+        write_info(&c2, name, &new_id()).map_err(e)?;
+        Ok(id)
+    }
+
+    pub fn rename(conn: &Connection, name: &str) -> Res<()> {
+        let (_, uid) = read_info(conn);
+        write_info(conn, name, &uid).map_err(e)
+    }
+
+    pub fn trash_tree(&self, id: &str) -> Res<()> {
+        Self::check_id(id)?;
+        let dest = self.root.join("trash").join(format!("{id}-{}", now_ms()));
+        fs::create_dir_all(self.root.join("trash")).map_err(e)?;
+        fs::rename(self.tree_dir(id), dest).map_err(e)
+    }
+
+    /// Writes a family file. `share` strips private notes, personal terms and history.
+    pub fn export(conn: &Connection, dest: &Path, share: bool) -> Res<()> {
+        vacuum_into(conn, dest)?;
+        if share {
+            let out = Connection::open(dest).map_err(e)?;
+            let rows: Vec<(String, String)> = {
+                let mut st = out.prepare("SELECT id, data FROM people").map_err(e)?;
+                let r = st
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(e)?
+                    .collect::<Result<_, _>>()
+                    .map_err(e)?;
+                r
+            };
+            for (id, data) in rows {
+                let mut v: serde_json::Value = serde_json::from_str(&data).map_err(e)?;
+                if let Some(o) = v.as_object_mut() {
+                    for f in PRIVATE_FIELDS {
+                        o.remove(f);
+                    }
+                }
+                out.execute("UPDATE people SET data = ?1 WHERE id = ?2", params![v.to_string(), id]).map_err(e)?;
+            }
+            out.execute("DELETE FROM changelog", []).map_err(e)?;
+            out.execute("DELETE FROM meta WHERE id <> 'info'", []).map_err(e)?;
+            // rewrite the file so deleted text can't be recovered from free pages
+            out.execute_batch("VACUUM").map_err(e)?;
+        }
+        Ok(())
+    }
+
+    /// Imports a family file as a new tree. Keeps its family-tree uid (for future merging).
+    pub fn import(&self, src: &Path) -> Res<String> {
+        let conn = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| "That file isn’t a Vamsam family file.".to_string())?;
+        let ok: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='people'", [], |r| r.get(0))
+            .map_err(|_| "That file isn’t a Vamsam family file.".to_string())?;
+        if ok == 0 {
+            return Err("That file isn’t a Vamsam family file.".into());
+        }
+        let id = new_id();
+        fs::create_dir_all(self.tree_dir(&id)).map_err(e)?;
+        vacuum_into(&conn, &self.tree_db(&id))?;
+        let c2 = open_db(&self.tree_db(&id)).map_err(e)?;
+        let (name, uid) = read_info(&c2);
+        let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let name = if name == "Family tree" && !stem.is_empty() { stem } else { name };
+        let uid = if uid.is_empty() { new_id() } else { uid };
+        write_info(&c2, &name, &uid).map_err(e)?;
+        Ok(id)
+    }
+
+    /* ---------- versions ---------- */
+
+    pub fn list_versions(&self, id: &str) -> Res<Vec<VersionInfo>> {
+        Self::check_id(id)?;
+        let dir = self.versions_dir(id);
+        let mut out = vec![];
+        if !dir.exists() {
+            return Ok(out);
+        }
+        for entry in fs::read_dir(&dir).map_err(e)? {
+            let path = entry.map_err(e)?.path();
+            if path.extension().and_then(|x| x.to_str()) != Some("db") {
+                continue;
+            }
+            let stem = path.file_stem().unwrap().to_string_lossy().to_string();
+            let mut parts = stem.splitn(2, "__");
+            let ts = parts.next().and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
+            let kind = parts.next().unwrap_or("manual").to_string();
+            let people = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map(|c| people_count(&c))
+                .unwrap_or(0);
+            out.push(VersionInfo { id: stem, ts, kind, people });
+        }
+        out.sort_by(|a, b| b.ts.cmp(&a.ts));
+        Ok(out)
+    }
+
+    pub fn save_version(&self, id: &str, conn: &Connection, kind: &str) -> Res<VersionInfo> {
+        Self::check_id(id)?;
+        Self::check_id(kind)?;
+        let dir = self.versions_dir(id);
+        fs::create_dir_all(&dir).map_err(e)?;
+        let mut ts = now_ms();
+        // keep ids unique even when two versions are saved in the same millisecond
+        while dir.join(format!("{ts}__{kind}.db")).exists() {
+            ts += 1;
+        }
+        let stem = format!("{ts}__{kind}");
+        vacuum_into(conn, &dir.join(format!("{stem}.db")))?;
+        let all = self.list_versions(id)?;
+        for old in all.iter().skip(MAX_VERSIONS) {
+            let _ = fs::remove_file(dir.join(format!("{}.db", old.id)));
+        }
+        Ok(VersionInfo { id: stem, ts, kind: kind.into(), people: people_count(conn) })
+    }
+
+    /// Takes an automatic version if the newest one is over an hour old and the tree has changed since.
+    pub fn maybe_auto_version(&self, id: &str, conn: &Connection) -> Res<()> {
+        if people_count(conn) == 0 {
+            return Ok(());
+        }
+        let latest = self.list_versions(id)?.first().map(|v| v.ts).unwrap_or(0);
+        if now_ms() - latest > AUTO_VERSION_EVERY_MS && last_updated(conn) > latest {
+            self.save_version(id, conn, "auto")?;
+        }
+        Ok(())
+    }
+
+    /// Replaces the tree with a saved version. The current state is kept as a version first.
+    /// The caller must have closed every connection to the tree.
+    pub fn restore_version(&self, id: &str, vid: &str) -> Res<()> {
+        Self::check_id(id)?;
+        Self::check_id(vid)?;
+        let src = self.versions_dir(id).join(format!("{vid}.db"));
+        if !src.exists() {
+            return Err("That version no longer exists.".into());
+        }
+        let tmp = self.tree_dir(id).join("restore.tmp");
+        fs::copy(&src, &tmp).map_err(e)?;
+        {
+            let cur = open_db(&self.tree_db(id)).map_err(e)?;
+            self.save_version(id, &cur, "before-restore")?;
+        }
+        let db = self.tree_db(id);
+        remove_db_files(&db);
+        fs::rename(&tmp, &db).map_err(e)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_root(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("vamsam-test-{name}-{}", new_id()));
+        let _ = fs::remove_dir_all(&p);
+        p
+    }
+    fn put(conn: &Connection, table: &str, id: &str, data: &str) {
+        conn.execute(
+            &format!("INSERT INTO {table} (id, data, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"),
+            params![id, data, now_ms()],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn create_list_duplicate_rename_trash() {
+        let s = Store::new(tmp_root("crud")).unwrap();
+        let a = s.create_tree("Raman family").unwrap();
+        let ca = open_db(&s.tree_db(&a)).unwrap();
+        put(&ca, "people", "p1", r#"{"id":"p1","given":"Meera"}"#);
+        let b = s.duplicate_tree(&ca, "Copy").unwrap();
+        let trees = s.list_trees().unwrap();
+        assert_eq!(trees.len(), 2);
+        let ib = s.info(&b).unwrap();
+        assert_eq!(ib.name, "Copy");
+        assert_eq!(ib.people, 1);
+        assert_ne!(ib.uid, s.info(&a).unwrap().uid, "duplicate must be a separate tree");
+        Store::rename(&ca, "Renamed").unwrap();
+        assert_eq!(s.info(&a).unwrap().name, "Renamed");
+        drop(ca);
+        s.trash_tree(&b).unwrap();
+        assert_eq!(s.list_trees().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn share_export_strips_private_data_and_import_keeps_uid() {
+        let s = Store::new(tmp_root("share")).unwrap();
+        let a = s.create_tree("Hale family").unwrap();
+        let c = open_db(&s.tree_db(&a)).unwrap();
+        put(&c, "people", "p1", r#"{"id":"p1","given":"Anne","notes":"SECRET-NOTE","callTamil":"x","phone":"123"}"#);
+        put(&c, "meta", "settings", r#"{"id":"settings","selfId":"p1"}"#);
+        c.execute("INSERT INTO changelog (ts,tbl,entity_id,action,data) VALUES (1,'people','p1','upsert','SECRET-NOTE')", []).unwrap();
+        let dir = tmp_root("share-out");
+        fs::create_dir_all(&dir).unwrap();
+        let shared = dir.join("hale.vamsam");
+        Store::export(&c, &shared, true).unwrap();
+        let bytes = fs::read(&shared).unwrap();
+        let hay = String::from_utf8_lossy(&bytes);
+        assert!(!hay.contains("SECRET-NOTE"), "notes must not be anywhere in a shared file");
+        assert!(hay.contains("123"), "contact info is shared");
+        let full = dir.join("full.vamsam");
+        Store::export(&c, &full, false).unwrap();
+        assert!(String::from_utf8_lossy(&fs::read(&full).unwrap()).contains("SECRET-NOTE"));
+
+        let s2 = Store::new(tmp_root("share-import")).unwrap();
+        let b = s2.import(&shared).unwrap();
+        let ib = s2.info(&b).unwrap();
+        assert_eq!(ib.name, "Hale family");
+        assert_eq!(ib.uid, s.info(&a).unwrap().uid);
+        let cb = open_db(&s2.tree_db(&b)).unwrap();
+        let settings: i64 = cb.query_row("SELECT COUNT(*) FROM meta WHERE id='settings'", [], |r| r.get(0)).unwrap();
+        assert_eq!(settings, 0, "the sender's own settings (who they are) are not shared");
+    }
+
+    #[test]
+    fn import_rejects_non_family_files() {
+        let s = Store::new(tmp_root("bad")).unwrap();
+        let f = std::env::temp_dir().join(format!("not-a-tree-{}.vamsam", new_id()));
+        fs::write(&f, b"hello").unwrap();
+        assert!(s.import(&f).is_err());
+    }
+
+    #[test]
+    fn keeps_three_versions_and_restores() {
+        let s = Store::new(tmp_root("versions")).unwrap();
+        let a = s.create_tree("T").unwrap();
+        {
+            let c = open_db(&s.tree_db(&a)).unwrap();
+            put(&c, "people", "p1", r#"{"id":"p1"}"#);
+            let first = s.save_version(&a, &c, "manual").unwrap();
+            for i in 2..=5 {
+                put(&c, "people", &format!("p{i}"), r#"{}"#);
+                s.save_version(&a, &c, "manual").unwrap();
+            }
+            let vs = s.list_versions(&a).unwrap();
+            assert_eq!(vs.len(), 3);
+            assert!(vs.iter().all(|v| v.id != first.id), "oldest versions are dropped");
+            assert_eq!(vs[0].people, 5);
+        }
+        let oldest = s.list_versions(&a).unwrap().last().unwrap().clone();
+        assert_eq!(oldest.people, 3);
+        s.restore_version(&a, &oldest.id).unwrap();
+        let c = open_db(&s.tree_db(&a)).unwrap();
+        assert_eq!(people_count(&c), 3);
+        let vs = s.list_versions(&a).unwrap();
+        assert_eq!(vs.len(), 3);
+        assert_eq!(vs[0].kind, "before-restore");
+        assert_eq!(vs[0].people, 5, "the state before restoring is kept");
+    }
+
+    #[test]
+    fn migrates_single_file_from_0_1() {
+        let root = tmp_root("legacy");
+        fs::create_dir_all(&root).unwrap();
+        {
+            let c = open_db(&root.join("vamsam.db")).unwrap();
+            put(&c, "people", "p1", r#"{"id":"p1"}"#);
+        }
+        let s = Store::new(root.clone()).unwrap();
+        let trees = s.list_trees().unwrap();
+        assert_eq!(trees.len(), 1);
+        assert_eq!(trees[0].name, "My family");
+        assert!(!root.join("vamsam.db").exists());
+    }
+}
