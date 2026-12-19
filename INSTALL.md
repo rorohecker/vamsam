@@ -49,8 +49,8 @@ suggests updating so you can see them all. Vamsam checks for updates by itself
 
 The search at the top reads **How is [someone] related to [you]?**. Click **you** and pick
 anyone else to see how two other people are related (✕ goes back to you). The **Both sides /
-Dad's side / Mum's side** buttons over the tree show just one side of the family: yours, or that
-person's.
+Dad's side / Mum's side** buttons over the tree show just one side of the family of whoever is
+selected (you, until you pick someone else). Esc goes back to you.
 
 ## Photos and voice recordings
 

@@ -108,4 +108,10 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "How is X related to Y": Y is you by default but can be anyone; Dad's side / Mum's side filter for
   you or whoever is being compared; Esc picks you again
 
+## Done in 0.7.1
+
+- Dad's/Mum's side filter follows whoever is selected; a side whose parent isn't in the tree is dimmed
+- Tree name keeps its room in the top bar; the search boxes shrink instead
+- Switching trees clears the comparison and filter
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

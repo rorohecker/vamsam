@@ -2,7 +2,7 @@ import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, ancestorsOf, descendantsOf,
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
-  loneParentFixes, applyParentFixes, familySide,
+  loneParentFixes, applyParentFixes, familySide, fatherMother,
 } from './model.js';
 import { planMerge, applyMerge, show as showValue } from './merge.js';
 import { api, isDesktop } from './store.js';
@@ -19,7 +19,7 @@ import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './ta
 import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
 
 const $ = (s) => document.querySelector(s);
-// from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on from's family.
+// from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on the selected person's family.
 const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side: '' };
 /** Who relationships are worked out from: the person picked in "related to", else you. */
 const fromId = () => (ui.from && P(ui.from) ? ui.from : selfId());
@@ -115,14 +115,16 @@ function visibleSet() {
     out = new Set(base);
     for (const id of base) for (const p of partnersOf(id)) if (ui.view === 'descendants' || base.has(p.id)) out.add(p.id);
   }
-  const f = fromId();
-  if (ui.side && f) {
-    const { people } = familySide(f, ui.side);
+  const b = sideBase();
+  if (ui.side && b) {
+    const { people } = familySide(b, ui.side);
     out = new Set([...out].filter((id) => people.has(id)));
-    if (sel && P(sel)) out.add(sel); // whoever you're looking at stays on screen
   }
   return out;
 }
+
+/** Whose Dad's/Mum's side the filter shows: whoever is selected (you, if no one is). */
+const sideBase = () => (ui.selected && P(ui.selected) ? ui.selected : selfId());
 
 function renderTree() {
   const self = selfId();
@@ -216,13 +218,19 @@ function renderFinder() {
   fi.title = other ? `Compared with ${fullName(P(ui.from))} (✕ goes back to you)` : 'Compare with someone else (you by default)';
   fi.classList.toggle('is-other', !!other);
   $('#from-reset').hidden = !other;
-  // the side filter follows whoever everyone is compared with
-  const whose = other ? `${shortName(P(ui.from))}’s ` : '';
-  $('#side-pills').hidden = !compare;
+  // the side filter follows whoever is selected
+  const base = sideBase();
+  const mine = base === selfId();
+  const whose = base && !mine ? `${shortName(P(base))}’s ` : '';
+  const { father, mother } = base ? fatherMother(base) : {};
+  $('#side-pills').hidden = !base;
   $('#side-pills').querySelectorAll('[data-side]').forEach((b) => {
     const s = b.dataset.side;
+    const missing = (s === 'dad' && !father) || (s === 'mum' && !mother);
     b.setAttribute('aria-pressed', String(s === ui.side));
-    b.textContent = s ? `${whose}${other ? (s === 'dad' ? 'dad’s' : 'mum’s') : s === 'dad' ? 'Dad’s' : 'Mum’s'} side` : 'Both sides';
+    b.classList.toggle('is-missing', missing);
+    b.title = missing ? `${mine ? 'Your' : whose} ${s === 'dad' ? 'father' : 'mother'} isn’t in the tree yet` : '';
+    b.textContent = s ? `${whose}${whose ? (s === 'dad' ? 'dad’s' : 'mum’s') : s === 'dad' ? 'Dad’s' : 'Mum’s'} side` : 'Both sides';
   });
 }
 
@@ -230,7 +238,6 @@ function renderFinder() {
 function setFrom(id) {
   ui.from = id && id !== selfId() ? id : null;
   renderAll();
-  if (ui.side) viewport.fit(ui.pos);
 }
 
 function renderToolbar() {
@@ -274,8 +281,14 @@ function renderAll() {
 
 function select(id, center = false) {
   if (!P(id)) return;
+  const before = ui.side ? [...ui.pos.keys()].sort().join() : '';
   ui.selected = id;
   renderAll();
+  // with a side filter on, picking someone shows *their* side: show it whole
+  if (ui.side && [...ui.pos.keys()].sort().join() !== before) {
+    viewport.fit(ui.pos);
+    return;
+  }
   if (center) {
     const p = ui.pos.get(id);
     if (p) viewport.centerOn(p.x, p.y);
@@ -299,6 +312,8 @@ async function show(id, { ask = true } = {}) {
   await openTree(id);
   ui.selected = selfId();
   ui.view = 'everyone';
+  ui.from = null; // a person from the last tree means nothing here
+  ui.side = '';
   renderAll();
   fitSoon();
   if (tree.newer) newerNotice(tree.newer);
@@ -1225,9 +1240,9 @@ $('#side-pills').addEventListener('click', (e) => {
   renderAll();
   viewport.fit(ui.pos);
   if (ui.side) {
-    const f = fromId();
+    const f = sideBase();
     const { parent } = familySide(f, ui.side);
-    if (!parent) toast(`${f === selfId() ? 'Your' : `${shortName(P(f))}’s`} ${ui.side === 'dad' ? 'father' : 'mother'} isn’t in the tree yet.`);
+    if (!parent) toast(`${f === selfId() ? 'Your' : `${shortName(P(f))}’s`} ${ui.side === 'dad' ? 'father' : 'mother'} isn’t in the tree yet, so only ${f === selfId() ? 'you, your brothers & sisters' : 'they, their brothers & sisters'} and children are shown.`);
   }
 });
 
