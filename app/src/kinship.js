@@ -225,7 +225,8 @@ function partnersKin(self, t, Sp, rr) {
  * What `t` is to `self`.
  * Returns { en, ta: {latin, script} | null, detail, path: [ids] }.
  */
-export function relate(self, t) {
+/** How `t` is related to `self`. `own`: `self` is you, so your own words for people apply. */
+export function relate(self, t, own = true) {
   const p = P(t);
   if (!self || !p || !P(self)) return null;
   const path = pathBetween(self, t);
@@ -274,7 +275,7 @@ export function relate(self, t) {
     }
     if (!out) out = { en: path.length ? 'Related by marriage' : 'Not connected yet', ta: null, detail: '' };
   }
-  if (p.callLatin || p.callTamil) out.ta = T(p.callLatin || out.ta?.latin || '', p.callTamil || '');
+  if (own && (p.callLatin || p.callTamil)) out.ta = T(p.callLatin || out.ta?.latin || '', p.callTamil || '');
   out.path = path;
   return out;
 }

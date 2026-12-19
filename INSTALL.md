@@ -45,6 +45,13 @@ of the app. If a file was made with a newer version, Vamsam opens it, keeps ever
 suggests updating so you can see them all. Vamsam checks for updates by itself
 (⋯ → **About & updates**).
 
+## Comparing people and filtering
+
+The search at the top reads **How is [someone] related to [you]?**. Click **you** and pick
+anyone else to see how two other people are related (✕ goes back to you). The **Both sides /
+Dad's side / Mum's side** buttons over the tree show just one side of the family: yours, or that
+person's.
+
 ## Photos and voice recordings
 
 Open a person and use **Photos & recordings**: **Add photos** (pick several at once),

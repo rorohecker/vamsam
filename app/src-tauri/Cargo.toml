@@ -1,6 +1,6 @@
 [package]
 name = "vamsam"
-version = "0.6.0"
+version = "0.7.0"
 license = "MIT"
 description = "A local-first family tree"
 edition = "2021"
@@ -23,3 +23,4 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-clipboard-manager = "2"
+tauri-plugin-window-state = "2"

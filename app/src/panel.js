@@ -111,12 +111,18 @@ export function renderPanel(el, id, ctx) {
   }
   const self = ctx.selfId;
   const isSelf = id === self;
-  const rel = relate(self, id) || { en: '', detail: '', path: [] };
+  // relationships are worked out from `from`: you, unless someone else was picked in "related to"
+  const from = ctx.fromId || self;
+  const other = from && from !== self;
+  const fromName = other ? shortName(P(from)) : '';
+  let rel = relate(from, id, !other) || { en: '', detail: '', path: [] };
+  if (other && id === from) rel = { en: shortName(p), ta: null, detail: 'Everyone is being compared with them', path: [] };
   const side = ctx.sides.get(id) || 'in';
   const ink = INK[side];
   const main = ctx.showTamil && rel.ta?.latin ? rel.ta.latin : rel.en;
   const second = ctx.showTamil && rel.ta?.latin ? [rel.en, rel.detail].filter(Boolean).join(' · ') : rel.detail;
-  const pathText = rel.path?.length > 1 ? rel.path.map((x) => shortName(P(x))).join(' → ') : isSelf ? 'Every line is drawn from you.' : '';
+  const pathText =
+    rel.path?.length > 1 ? rel.path.map((x) => shortName(P(x))).join(' → ') : isSelf && !other ? 'Every line is drawn from you.' : '';
   const place = p.livesIn || p.birthPlace || '';
   const age = p.living !== false ? ageOn(p.born) : null;
   const bornText = formatDate(p.born);
@@ -150,6 +156,7 @@ export function renderPanel(el, id, ctx) {
   <div class="rel"${self ? '' : ' hidden'}>
     <div class="seal-big" style="background:${SEAL}">${esc(initial(p))}</div>
     <div class="rel-body">
+      ${other ? `<div class="rel-to">${id === from ? 'Compared with' : `To ${esc(fromName)}`}</div>` : ''}
       <div class="term-line"><span class="term">${esc(main)}</span>${ctx.showTamil && rel.ta?.script ? `<span class="ta" lang="ta">${esc(rel.ta.script)}</span>` : ''}</div>
       ${second ? `<div class="rel-en">${esc(second)}</div>` : ''}
       ${pathText ? `<div class="path">${esc(pathText)}</div>` : ''}

@@ -98,4 +98,14 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Everyday family files leave them out; "Share with photos & recordings" makes the bigger file;
   merge review lists new photos/recordings with previews, caption changes and removals
 
+## Done in 0.7.0
+
+- Window fits the screen on laptops with 125–150 % scaling, and remembers its size and place
+- Children hang from the middle of the couple: sibling groups share one branch; "Check family links"
+  repairs children linked to only one parent (and adding a partner asks which children are theirs)
+- Picking someone colours their parents (green), brothers & sisters (gold), children (purple) and the
+  path to you (red); families in the same row are spaced apart
+- "How is X related to Y": Y is you by default but can be anyone; Dad's side / Mum's side filter for
+  you or whoever is being compared; Esc picks you again
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

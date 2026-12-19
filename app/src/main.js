@@ -1,12 +1,13 @@
 import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, ancestorsOf, descendantsOf,
-  partnersOf, newPerson, setAppVersion,
+  partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
+  loneParentFixes, applyParentFixes, familySide,
 } from './model.js';
 import { planMerge, applyMerge, show as showValue } from './merge.js';
 import { api, isDesktop } from './store.js';
 import { computeLayout } from './layout.js';
-import { drawTree, makeViewport, esc } from './tree.js';
+import { drawTree, makeViewport, esc, REL } from './tree.js';
 import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
@@ -18,7 +19,10 @@ import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './ta
 import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
 
 const $ = (s) => document.querySelector(s);
-const ui = { selected: null, view: 'everyone', pos: new Map() };
+// from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on from's family.
+const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side: '' };
+/** Who relationships are worked out from: the person picked in "related to", else you. */
+const fromId = () => (ui.from && P(ui.from) ? ui.from : selfId());
 const T = window.__TAURI__;
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -104,12 +108,19 @@ const when = (ms) =>
 /* ---------------- rendering ---------------- */
 
 function visibleSet() {
-  const all = new Set(Object.keys(S.people));
+  let out = new Set(Object.keys(S.people));
   const sel = ui.selected;
-  if (!sel || !P(sel) || ui.view === 'everyone') return all;
-  const base = ui.view === 'ancestors' ? ancestorsOf(sel) : descendantsOf([sel]);
-  const out = new Set(base);
-  for (const id of base) for (const p of partnersOf(id)) if (ui.view === 'descendants' || base.has(p.id)) out.add(p.id);
+  if (sel && P(sel) && ui.view !== 'everyone') {
+    const base = ui.view === 'ancestors' ? ancestorsOf(sel) : descendantsOf([sel]);
+    out = new Set(base);
+    for (const id of base) for (const p of partnersOf(id)) if (ui.view === 'descendants' || base.has(p.id)) out.add(p.id);
+  }
+  const f = fromId();
+  if (ui.side && f) {
+    const { people } = familySide(f, ui.side);
+    out = new Set([...out].filter((id) => people.has(id)));
+    if (sel && P(sel)) out.add(sel); // whoever you're looking at stays on screen
+  }
   return out;
 }
 
@@ -118,9 +129,47 @@ function renderTree() {
   const vis = visibleSet();
   ui.pos = computeLayout(vis, self && vis.has(self) ? self : ui.selected);
   const sides = computeSides(self);
-  const rel = self && ui.selected ? relate(self, ui.selected) : null;
-  drawTree(world, { pos: ui.pos, selfId: self, selectedId: ui.selected, path: rel?.path || [], sides });
+  const from = fromId();
+  const rel = from && ui.selected ? relate(from, ui.selected, from === self) : null;
+  const close = closeFamily(ui.selected);
+  drawTree(world, { pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
+  renderRelKey(close, (rel?.path || []).length > 1);
   return sides;
+}
+
+/** The selected person's parents, brothers and sisters, children and partners. */
+function closeFamily(id) {
+  const none = { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set() };
+  if (!id || !P(id)) return none;
+  return {
+    parents: new Set(parentsOf(id).filter((x) => x.type !== 'step').map((x) => x.id)),
+    siblings: new Set([...siblingsOf(id).keys(), ...coChildren(id)]),
+    children: new Set(childrenOf(id).map((x) => x.id)),
+    partners: new Set(partnersOf(id).map((x) => x.id)),
+  };
+}
+
+/** The little colour key over the tree: what the highlighted colours mean for whoever is selected. */
+function renderRelKey(close, hasPath) {
+  const el = $('#rel-key');
+  const p = P(ui.selected);
+  const n = (set) => [...set].filter((x) => ui.pos.has(x)).length;
+  const bits = [
+    [REL.parents, n(close.parents), 'parent', 'parents'],
+    [REL.siblings, n(close.siblings), 'brother or sister', 'brothers & sisters'],
+    [REL.children, n(close.children), 'child', 'children'],
+  ].filter((b) => b[1]);
+  if (!p || (!bits.length && !hasPath)) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML =
+    `<b>${esc(shortName(p))}</b>` +
+    bits.map(([c, k, one, many]) => `<span><i style="background:${c}"></i>${k} ${k === 1 ? one : many}</span>`).join('') +
+    (hasPath
+      ? `<span><i class="line" style="background:${REL.path}"></i>${fromId() === selfId() ? 'how you’re related' : `how they’re related to ${esc(shortName(P(fromId())))}`}</span>`
+      : '');
 }
 
 let panelFor = null;
@@ -130,6 +179,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
   panelFor = ui.selected;
   renderPanel($('#panel'), ui.selected, {
     selfId: selfId(),
+    fromId: fromId(),
     showTamil: L.showTamil !== false,
     sides,
     onChange: (structural) => {
@@ -157,8 +207,30 @@ function renderPanelNow(sides = computeSides(selfId())) {
 function renderFinder() {
   const inp = $('#finder');
   if (document.activeElement !== inp) inp.value = P(ui.selected) ? fullName(P(ui.selected)) : '';
-  $('#finder-suffix').textContent = selfId() ? 'related to you?' : '';
-  $('#finder-prefix').textContent = selfId() ? 'How is' : 'Find';
+  const compare = !!fromId();
+  $('#finder-prefix').textContent = compare ? 'How is' : 'Find';
+  $('#finder-suffix').hidden = $('#from-wrap').hidden = $('#finder-q').hidden = !compare;
+  const other = ui.from && P(ui.from) && ui.from !== selfId();
+  const fi = $('#from-input');
+  if (document.activeElement !== fi) fi.value = other ? shortName(P(ui.from)) : '';
+  fi.title = other ? `Compared with ${fullName(P(ui.from))} (✕ goes back to you)` : 'Compare with someone else (you by default)';
+  fi.classList.toggle('is-other', !!other);
+  $('#from-reset').hidden = !other;
+  // the side filter follows whoever everyone is compared with
+  const whose = other ? `${shortName(P(ui.from))}’s ` : '';
+  $('#side-pills').hidden = !compare;
+  $('#side-pills').querySelectorAll('[data-side]').forEach((b) => {
+    const s = b.dataset.side;
+    b.setAttribute('aria-pressed', String(s === ui.side));
+    b.textContent = s ? `${whose}${other ? (s === 'dad' ? 'dad’s' : 'mum’s') : s === 'dad' ? 'Dad’s' : 'Mum’s'} side` : 'Both sides';
+  });
+}
+
+/** Changes who everyone is compared with (null: you). */
+function setFrom(id) {
+  ui.from = id && id !== selfId() ? id : null;
+  renderAll();
+  if (ui.side) viewport.fit(ui.pos);
 }
 
 function renderToolbar() {
@@ -231,6 +303,61 @@ async function show(id, { ask = true } = {}) {
   fitSoon();
   if (tree.newer) newerNotice(tree.newer);
   else if (ask && !selfId() && Object.keys(S.people).length && !(L.skipWhoAmI || {})[id]) openWhoAmI(true);
+  else if (ask) offerParentFixes(true);
+}
+
+/**
+ * Children linked to only one parent although that parent has a husband or wife in the tree:
+ * offer to link them to both, so their branch hangs from the couple. Each can be unticked
+ * (a stepchild, for example). `auto`: only suggestions not already turned down for this tree.
+ */
+async function offerParentFixes(auto = false) {
+  const skipped = new Set((L.parentFixSkip || {})[tree.id] || []);
+  const fixes = loneParentFixes().filter((f) => !auto || !skipped.has(f.key));
+  if (!fixes.length) {
+    if (!auto) toast('Every child is linked to both parents where the tree knows them.');
+    return;
+  }
+  const d = $('#fix-dialog');
+  const names = (ids) => {
+    const n = ids.map((id) => esc(shortName(P(id))));
+    return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0];
+  };
+  d.innerHTML = `
+    <form method="dialog">
+      <h2 id="fix-title">Link children to both parents?</h2>
+      <p class="hint">These children are linked to only one parent, although that parent has a husband, wife or partner in the tree. Usually that happens when one parent was added before the other. Linking them to both makes their line come from the middle of the couple.</p>
+      <ul class="fix-list">
+        ${fixes
+          .map(
+            (f, i) => `<li><label><input type="checkbox" data-fix="${i}" checked>
+              <span><b>${names(f.kids)}</b><span>child${f.kids.length > 1 ? 'ren' : ''} of ${esc(fullName(P(f.parent)))} <em>and</em> ${esc(fullName(P(f.other)))}</span></span></label></li>`,
+          )
+          .join('')}
+      </ul>
+      <p class="fine">Untick any that aren’t right, for example a stepchild. You can undo this with Ctrl+Z, and find it again in ⋯ → Check family links.</p>
+      <div class="actions">
+        <button class="btn" value="later">Not now</button>
+        <button class="btn primary" value="ok">Link the ticked ones</button>
+      </div>
+    </form>`;
+  d.returnValue = '';
+  d.showModal();
+  d.addEventListener(
+    'close',
+    () => {
+      const picked = fixes.filter((_, i) => d.querySelector(`[data-fix="${i}"]`).checked);
+      const rest = fixes.filter((f) => !picked.includes(f) || d.returnValue !== 'ok');
+      // don't ask again on opening about the ones left alone
+      setSetting('parentFixSkip', { ...(L.parentFixSkip || {}), [tree.id]: [...skipped, ...rest.map((f) => f.key)] });
+      if (d.returnValue !== 'ok' || !picked.length) return;
+      mutate(() => applyParentFixes(picked));
+      renderAll();
+      fitSoon();
+      toast(`Linked ${plural(picked.reduce((n, f) => n + f.kids.length, 0), 'child', 'children')} to both parents. Ctrl+Z undoes it.`);
+    },
+    { once: true },
+  );
 }
 
 /** A file written by a newer Vamsam still opens; say so, and offer the update. */
@@ -971,11 +1098,11 @@ function near(a, b) {
   return dp[a.length][b.length] <= (a.length >= 6 ? 2 : 1);
 }
 
-function searchPeople(q) {
+function searchPeople(q, from = fromId()) {
   const n = norm(q);
-  const self = selfId();
+  const self = from;
   const rows = Object.values(S.people).map((p) => {
-    const rel = self ? relate(self, p.id) : null;
+    const rel = self ? relate(self, p.id, self === selfId()) : null;
     const hay = norm([p.given, p.middle, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin, personStatus(p.id).label, p.livesIn].join(' '));
     return { p, rel, hay, name: fullName(p) };
   });
@@ -994,75 +1121,114 @@ function searchPeople(q) {
     .sort((a, b) => b.s - a.s || a.name.localeCompare(b.name));
 }
 
+/**
+ * A name box with a drop-down of matching people. `relTo()`: whose relationship terms to show
+ * beside each name. `onPick(id)`. `onEmpty()`: the box was cleared and left.
+ */
+function makeCombo(input, listEl, { relTo, current, onPick, onEmpty, after }) {
+  let hits = [];
+  let active = 0;
+  const key = input.id;
+  const draw = () => {
+    listEl.innerHTML = hits.length
+      ? hits
+          .slice(0, 12)
+          .map((h, i) => {
+            const term = h.rel ? (L.showTamil !== false && h.rel.ta?.latin ? h.rel.ta.latin : h.rel.en) : '';
+            return `<li role="option" id="${key}-hit-${i}" data-id="${esc(h.p.id)}" aria-selected="${i === active}">
+              <b>${esc(h.name)}</b><span>${esc([term, yearsLabel(h.p)].filter(Boolean).join(' · '))}</span></li>`;
+          })
+          .join('')
+      : '<li class="none">No one matches</li>';
+    listEl.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    input.setAttribute('aria-activedescendant', hits.length ? `${key}-hit-${active}` : '');
+  };
+  const close = () => {
+    listEl.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+  };
+  const pick = (i) => {
+    const h = hits[i];
+    close();
+    if (h) {
+      input.blur();
+      onPick(h.p.id);
+    }
+  };
+  input.addEventListener('focus', () => {
+    input.select();
+    hits = searchPeople('', relTo());
+    active = Math.max(0, hits.findIndex((h) => h.p.id === current()));
+    draw();
+  });
+  input.addEventListener('input', () => {
+    hits = searchPeople(input.value, relTo());
+    active = 0;
+    draw();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const max = Math.min(hits.length, 12);
+      if (!max) return;
+      active = (active + (e.key === 'ArrowDown' ? 1 : max - 1)) % max;
+      draw();
+      listEl.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!input.value.trim() && onEmpty) {
+        close();
+        input.blur();
+        onEmpty();
+      } else pick(active);
+    } else if (e.key === 'Escape') {
+      close();
+      input.blur();
+    }
+  });
+  input.addEventListener('blur', () =>
+    setTimeout(() => {
+      close();
+      if (!input.value.trim() && onEmpty) onEmpty();
+      after?.();
+    }, 150),
+  );
+  listEl.addEventListener('mousedown', (e) => {
+    const li = e.target.closest('[data-id]');
+    if (!li) return;
+    e.preventDefault();
+    pick(hits.findIndex((h) => h.p.id === li.dataset.id));
+  });
+}
+
 const finder = $('#finder');
-const list = $('#finder-list');
-let hits = [];
-let active = 0;
-function drawHits() {
-  list.innerHTML = hits.length
-    ? hits
-        .slice(0, 12)
-        .map((h, i) => {
-          const term = h.rel ? (L.showTamil !== false && h.rel.ta?.latin ? h.rel.ta.latin : h.rel.en) : '';
-          return `<li role="option" id="hit-${i}" data-id="${esc(h.p.id)}" aria-selected="${i === active}">
-            <b>${esc(h.name)}</b><span>${esc([term, yearsLabel(h.p)].filter(Boolean).join(' · '))}</span></li>`;
-        })
-        .join('')
-    : '<li class="none">No one matches</li>';
-  list.hidden = false;
-  finder.setAttribute('aria-expanded', 'true');
-  finder.setAttribute('aria-activedescendant', hits.length ? `hit-${active}` : '');
-}
-function closeHits() {
-  list.hidden = true;
-  finder.setAttribute('aria-expanded', 'false');
-}
-function pickHit(i) {
-  const h = hits[i];
-  closeHits();
-  if (h) {
-    finder.blur();
-    select(h.p.id, true);
+makeCombo(finder, $('#finder-list'), {
+  relTo: fromId,
+  current: () => ui.selected,
+  onPick: (id) => select(id, true),
+  after: renderFinder,
+});
+// "related to": compare with someone other than you; their terms are shown relative to you
+makeCombo($('#from-input'), $('#from-list'), {
+  relTo: selfId,
+  current: fromId,
+  onPick: setFrom,
+  onEmpty: () => ui.from && setFrom(null),
+  after: renderFinder,
+});
+$('#from-reset').addEventListener('click', () => setFrom(null));
+$('#side-pills').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-side]');
+  if (!b) return;
+  ui.side = b.dataset.side;
+  renderAll();
+  viewport.fit(ui.pos);
+  if (ui.side) {
+    const f = fromId();
+    const { parent } = familySide(f, ui.side);
+    if (!parent) toast(`${f === selfId() ? 'Your' : `${shortName(P(f))}’s`} ${ui.side === 'dad' ? 'father' : 'mother'} isn’t in the tree yet.`);
   }
-}
-finder.addEventListener('focus', () => {
-  finder.select();
-  hits = searchPeople('');
-  active = Math.max(0, hits.findIndex((h) => h.p.id === ui.selected));
-  drawHits();
-});
-finder.addEventListener('input', () => {
-  hits = searchPeople(finder.value);
-  active = 0;
-  drawHits();
-});
-finder.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault();
-    const max = Math.min(hits.length, 12);
-    if (!max) return;
-    active = (active + (e.key === 'ArrowDown' ? 1 : max - 1)) % max;
-    drawHits();
-    list.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    pickHit(active);
-  } else if (e.key === 'Escape') {
-    closeHits();
-    finder.blur();
-  }
-});
-finder.addEventListener('blur', () =>
-  setTimeout(() => {
-    closeHits();
-    renderFinder();
-  }, 150),
-);
-list.addEventListener('mousedown', (e) => {
-  const li = e.target.closest('[data-id]');
-  if (!li) return;
-  e.preventDefault();
-  pickHit(hits.findIndex((h) => h.p.id === li.dataset.id));
 });
 
 /** Arrow keys: jump to the nearest person in that direction. */
@@ -1171,6 +1337,7 @@ menu.addEventListener('click', async (e) => {
   if (act === 'versions') openVersions();
   if (act === 'whoami') openWhoAmI();
   if (act === 'bdays') openBirthdays();
+  if (act === 'links') offerParentFixes();
   if (act === 'fit') viewport.fit(ui.pos);
   if (act === 'me') centerOnMe();
   if (act === 'help') $('#help-dialog').showModal();
@@ -1219,6 +1386,10 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault();
       if (selfId()) select(selfId());
       centerOnMe();
+    } else if (k === 'escape' && selfId() && ui.selected !== selfId()) {
+      // back to you, without moving the tree
+      e.preventDefault();
+      select(selfId());
     } else {
       const add = { p: 'parent', c: 'child', s: 'sibling', r: 'partner' }[k];
       if (add && ui.selected) {

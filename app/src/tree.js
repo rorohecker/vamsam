@@ -24,17 +24,29 @@ function arc(x, y, r, a0, sweep) {
   return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
 }
 
+/** Colours for the selected person's close family, and for the path from them to you. */
+export const REL = { parents: '#3F7A4C', siblings: '#C2841A', children: '#7B4A8E', path: SEAL };
+
 /**
- * ctx: { pos: Map, selfId, selectedId, path: [ids], sides: Map }
+ * ctx: { pos: Map, selfId, selectedId, path: [ids], sides: Map,
+ *        rel: { parents: Set, siblings: Set, children: Set, partners: Set } }
  * Returns nothing; writes into the layer groups inside `world`.
  */
 export function drawTree(world, ctx) {
   const { pos, selfId, selectedId, sides } = ctx;
+  const rel = ctx.rel || { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set() };
   const onPath = new Set(ctx.path || []);
-  const focus = onPath.size > 1;
+  const pathOn = onPath.size > 1;
+  // anyone selected: their close family and the path to you stay bright, the rest fades
+  // (when it's you, nothing fades: the tree opens on you and should read as a whole)
+  const focus = !!selectedId && selectedId !== selfId && pos.has(selectedId);
+  const near = new Set([selectedId, selfId, ...onPath, ...rel.parents, ...rel.siblings, ...rel.children, ...rel.partners]);
   const side = (id) => sides.get(id) || 'in';
+  const relColor = (id) => (rel.parents.has(id) ? REL.parents : rel.siblings.has(id) ? REL.siblings : rel.children.has(id) ? REL.children : null);
+  const FADE = 0.3;
 
   const edges = [];
+  const hot = []; // highlighted lines, drawn on top
   const ties = [];
   for (const u of Object.values(S.unions)) {
     const ps = u.partners.filter((p) => pos.has(p));
@@ -47,23 +59,27 @@ export function drawTree(world, ctx) {
         [a, b] = [b, a];
         [ia, ib] = [ib, ia];
       }
-      const on = onPath.has(ia) && onPath.has(ib);
-      const color = on ? '#1E1B17' : INK[side(ia) === 'in' ? side(ib) : side(ia)];
+      const path = pathOn && onPath.has(ia) && onPath.has(ib);
+      const parents = rel.parents.has(ia) && rel.parents.has(ib);
+      const mine = (ia === selectedId || ib === selectedId);
+      const color = path ? REL.path : parents ? REL.parents : INK[side(ia) === 'in' ? side(ib) : side(ia)];
       const dash = u.status === 'divorced' || u.status === 'separated' ? '8 6' : u.status === 'engaged' ? '2 5' : 'none';
-      const op = focus && !on ? 0.25 : 0.85;
-      const w = on ? 2.2 : 1.4;
+      const lit = path || parents || mine;
+      const op = focus && !lit ? FADE : 0.9;
+      const w = path ? 2.4 : lit ? 1.9 : 1.4;
       const span = b.x - a.x;
+      const out = lit ? hot : edges;
       if (Math.abs(a.y - b.y) < 1 && span <= 140) {
         for (const dy of [-3, 3])
-          edges.push(`<path d="M${a.x + R} ${a.y + dy}H${b.x - R}" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}" opacity="${op}" stroke-linecap="round"/>`);
+          out.push(`<path d="M${a.x + R} ${a.y + dy}H${b.x - R}" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}" opacity="${op}" stroke-linecap="round"/>`);
       } else {
         // partners not side by side: a low arc beneath the row
         for (const dy of [0, 5])
-          edges.push(`<path d="M${a.x} ${a.y + R + dy}Q${(a.x + b.x) / 2} ${a.y + R + 46 + dy} ${b.x} ${b.y + R + dy}" fill="none" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}" opacity="${op}"/>`);
+          out.push(`<path d="M${a.x} ${a.y + R + dy}Q${(a.x + b.x) / 2} ${a.y + R + 46 + dy} ${b.x} ${b.y + R + dy}" fill="none" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}" opacity="${op}"/>`);
       }
     }
     if (!kids.length) continue;
-    // where children's lines start
+    // where children's lines start: the middle of the couple
     let sx;
     let sy;
     if (ps.length === 2) {
@@ -79,26 +95,45 @@ export function drawTree(world, ctx) {
       // no parents recorded: a small tie above the siblings
       const xs = kids.map((l) => pos.get(l.child).x);
       const y = pos.get(kids[0].child).y - R - 16;
+      const sib = kids.some((l) => l.child === selectedId);
+      const color = sib ? REL.siblings : '#8C867B';
+      const op = focus && !sib ? FADE : 1;
       if (kids.length > 1)
-        ties.push(`<path d="M${Math.min(...xs)} ${y}H${Math.max(...xs)}" stroke="#8C867B" stroke-width="1.4" stroke-dasharray="3 5"/>`);
-      for (const x of xs) ties.push(`<path d="M${x} ${y}V${y + 10}" stroke="#8C867B" stroke-width="1.4"/>`);
+        ties.push(`<path d="M${Math.min(...xs)} ${y}H${Math.max(...xs)}" stroke="${color}" stroke-width="1.6" stroke-dasharray="3 5" opacity="${op}"/>`);
+      for (const x of xs) ties.push(`<path d="M${x} ${y}V${y + 10}" stroke="${color}" stroke-width="1.6" opacity="${op}"/>`);
       continue;
     }
+    // Each child hangs from one branch: down from the couple, along a bar over the siblings,
+    // then down to the child. Brothers and sisters share the bar, so each family reads as a group.
+    const growsUp = kids.some((l) => l.child === selectedId); // the selected person's own family of birth
+    const raised = ps.includes(selectedId); // the selected person's children
     for (const l of kids) {
       const c = pos.get(l.child);
       const ty = c.y - R;
-      const on = onPath.has(l.child) && ps.some((p) => onPath.has(p));
-      const color = on ? '#1E1B17' : INK[side(l.child)];
+      const jy = ty - 34;
+      const path = pathOn && onPath.has(l.child) && ps.some((p) => onPath.has(p));
+      let color = INK[side(l.child)];
+      let lit = false;
+      if (path) (color = REL.path), (lit = true);
+      else if (growsUp) (color = l.child === selectedId ? REL.parents : REL.siblings), (lit = true);
+      else if (raised) (color = REL.children), (lit = true);
       const dash = l.type === 'adopted' ? '9 7' : l.type === 'step' || l.type === 'foster' || l.type === 'guardian' ? '2 6' : 'none';
-      const op = focus && !on ? 0.25 : on ? 1 : 0.6;
-      const w = on ? 4.2 : 1.7;
-      const h = Math.max(40, (ty - sy) * 0.55);
-      const d = `M${sx} ${sy}C${sx} ${sy + h} ${c.x} ${ty - h} ${c.x} ${ty}`;
-      const d2 = `M${sx + 2} ${sy + 8}C${sx + 6} ${sy + h} ${c.x + 3} ${ty - h + 10} ${c.x + 1} ${ty - 6}`;
-      edges.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${dash}" opacity="${op}"/>`);
-      edges.push(`<path d="${d2}" fill="none" stroke="${color}" stroke-width="${on ? 1.6 : 0.7}" stroke-linecap="round" opacity="${focus && !on ? 0.12 : 0.5}"/>`);
+      const op = focus && !lit ? FADE : lit ? 1 : 0.65;
+      const w = path ? 4 : lit ? 2.8 : 1.7;
+      const dx = c.x - sx;
+      const r = Math.min(14, Math.abs(dx) / 2, Math.max(0, (jy - sy) / 2));
+      const sg = Math.sign(dx);
+      const d =
+        Math.abs(dx) < 2
+          ? `M${sx} ${sy}V${ty}`
+          : `M${sx} ${sy}V${jy - r}Q${sx} ${jy} ${sx + sg * r} ${jy}H${c.x - sg * r}Q${c.x} ${jy} ${c.x} ${jy + r}V${ty}`;
+      const out = lit ? hot : edges;
+      out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash}" opacity="${op}"/>`);
+      // a fainter second stroke, offset a little, for the brush feel
+      out.push(`<path d="${d}" transform="translate(1.6 1.2)" fill="none" stroke="${color}" stroke-width="${lit ? 1.2 : 0.7}" stroke-linecap="round" opacity="${focus && !lit ? 0.1 : 0.45}"/>`);
     }
   }
+  edges.push(...hot);
 
   const washes = [];
   const photos = [];
@@ -113,10 +148,12 @@ export function drawTree(world, ctx) {
     const ink = INK[s];
     const self = id === selfId;
     const sel = id === selectedId;
-    const dim = focus && !onPath.has(id);
-    const op = dim ? 0.38 : 1;
+    const dim = focus && !near.has(id);
+    const op = dim ? 0.5 : 1;
+    const rc = relColor(id);
     const dec = p.living === false;
     const a0 = hash(id) % 360;
+    if (rc) washes.push(`<circle cx="${x}" cy="${y}" r="44" fill="${rc}" opacity="0.13"/>`);
     washes.push(`<circle cx="${x}" cy="${y}" r="29" fill="${ink}" opacity="${(dec ? 0.05 : 0.1) * op}"/>`);
     if (p.hasPhoto && S.photos[id]) {
       photos.push(
@@ -126,13 +163,17 @@ export function drawTree(world, ctx) {
     } else {
       labels.push(`<text class="t-init" x="${x}" y="${y + 9}" fill="${ink}" opacity="${op}">${esc(initial(p))}</text>`);
     }
-    const stroke = self ? SEAL : ink;
-    const ew = self || sel ? 5.5 : 4;
+    const stroke = self ? SEAL : rc || ink;
+    const ew = self || sel || rc ? 5.5 : 4;
     ensos.push(
       `<path d="${arc(x, y, 31, a0, 328)}" fill="none" stroke="${stroke}" stroke-width="${ew}" stroke-linecap="round" stroke-dasharray="${dec ? '14 7' : 'none'}" opacity="${op}"/>` +
         `<path d="${arc(x, y, 27, a0 + 40, 200)}" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" opacity="${0.6 * op}"/>`,
     );
     labels.push(`<text class="t-name" x="${x}" y="${y + 56}" opacity="${op}">${esc(shortName(p))}</text>`);
+    if (id === ctx.fromId) {
+      // whoever everyone is being compared with (when it isn't you)
+      seals.push(`<circle cx="${x}" cy="${y}" r="39" fill="none" stroke="${SEAL}" stroke-width="2" stroke-dasharray="5 5"/>`);
+    }
     if (sel && !self) {
       seals.push(
         `<g transform="rotate(-6 ${x + 30} ${y - 34})"><rect x="${x + 20}" y="${y - 44}" width="20" height="20" rx="2" fill="${SEAL}"/>` +

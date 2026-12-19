@@ -254,9 +254,57 @@ fn set_local(app: State<App>, json: String) -> Res<()> {
     fs::rename(tmp, path).map_err(e)
 }
 
+/// Makes sure the whole window is on screen: no bigger than the screen's free area (minus the
+/// taskbar or dock) and not hanging off an edge. Laptops with 125–150 % display scaling have
+/// much less room than the window's default 1400 × 880.
+#[cfg(desktop)]
+fn fit_window(w: &tauri::WebviewWindow) {
+    use tauri::{PhysicalPosition, PhysicalSize};
+    if w.is_maximized().unwrap_or(false) || w.is_fullscreen().unwrap_or(false) {
+        return;
+    }
+    let monitor = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| w.primary_monitor().ok().flatten());
+    let Some(m) = monitor else { return };
+    let area = m.work_area();
+    let (ax, ay) = (area.position.x, area.position.y);
+    let (aw, ah) = (area.size.width as i32, area.size.height as i32);
+    let (Ok(outer), Ok(inner), Ok(pos)) = (w.outer_size(), w.inner_size(), w.outer_position()) else { return };
+    // the title bar and borders
+    let (fw, fh) = (outer.width as i32 - inner.width as i32, outer.height as i32 - inner.height as i32);
+    let max_w = (aw as f64 * 0.96) as i32;
+    let max_h = (ah as f64 * 0.96) as i32;
+    let (mut ow, mut oh) = (outer.width as i32, outer.height as i32);
+    let too_big = ow > max_w || oh > max_h;
+    if too_big {
+        ow = ow.min(max_w);
+        oh = oh.min(max_h);
+        let _ = w.set_size(PhysicalSize::new((ow - fw).max(400) as u32, (oh - fh).max(300) as u32));
+    }
+    let off_screen = pos.x < ax || pos.y < ay || pos.x + ow > ax + aw || pos.y + oh > ay + ah;
+    if too_big || off_screen {
+        let _ = w.set_position(PhysicalPosition::new(ax + (aw - ow) / 2, ay + (ah - oh) / 2));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // remembers the window's size, place and whether it was maximised
+    #[cfg(desktop)]
+    let builder = builder.plugin(
+        tauri_plugin_window_state::Builder::default()
+            .with_state_flags(
+                tauri_plugin_window_state::StateFlags::SIZE
+                    | tauri_plugin_window_state::StateFlags::POSITION
+                    | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+            )
+            .build(),
+    );
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(desktop)]
@@ -264,6 +312,14 @@ pub fn run() {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
                 app.handle().plugin(tauri_plugin_process::init())?;
                 app.handle().plugin(tauri_plugin_clipboard_manager::init())?;
+            }
+            #[cfg(desktop)]
+            if let Some(w) = app.get_webview_window("main") {
+                use tauri_plugin_window_state::{StateFlags, WindowExt};
+                let _ = w.restore_state(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED);
+                fit_window(&w);
+                let _ = w.show();
+                let _ = w.set_focus();
             }
             let root = app.path().app_data_dir()?;
             let store = Store::new(root)?;

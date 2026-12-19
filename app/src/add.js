@@ -1,6 +1,6 @@
 // "Add a relative" dialog. Siblings default to the same parents; every default can be changed.
 
-import { P, mutate, shortName, fullName, parentLinks, unionsOf, newPerson, newUnion, newLink } from './model.js';
+import { S, P, mutate, shortName, fullName, parentLinks, unionsOf, linksOfUnion, newPerson, newUnion, newLink, pruneUnions } from './model.js';
 import { esc } from './tree.js';
 import { dateInputs, readDate } from './dates.js';
 
@@ -74,6 +74,20 @@ export function openAdd(dialog, kind, personId) {
       <div class="fld"><label for="a-status">Relationship</label>
         <select id="a-status" name="status"><option value="married">Married</option><option value="partnered">Partners</option><option value="engaged">Engaged</option><option value="separated">Separated</option><option value="divorced">Divorced</option><option value="widowed">Widowed</option></select></div>
       <div class="fld"><label for="a-since">Since (year)</label><input id="a-since" name="since" placeholder="e.g. 2023"></div>`;
+    // children recorded with only this person as parent: usually the new partner's too
+    const lone = unionsOf(personId)
+      .filter((u) => u.partners.length === 1)
+      .flatMap((u) => linksOfUnion(u.id).filter((l) => P(l.child) && l.type !== 'step'));
+    if (lone.length) {
+      const first = !unionsOf(personId).some((u) => u.partners.length === 2);
+      extra += `
+      <fieldset class="fld wide"><legend>Also the parent of</legend>
+        ${lone
+          .map((l) => `<label class="radio"><input type="checkbox" name="kid" value="${esc(l.id)}"${first ? ' checked' : ''}> ${esc(fullName(P(l.child)))}</label>`)
+          .join('')}
+        <p class="fine">Untick a child who isn’t theirs, such as a stepchild.</p>
+      </fieldset>`;
+    }
   }
 
   dialog.innerHTML = `
@@ -143,7 +157,10 @@ function apply(kind, personId, fd, born) {
       living: !fd.get('deceased'),
     });
     if (kind === 'partner') {
-      newUnion([personId, nid], { status: fd.get('status'), since: (fd.get('since') || '').trim() });
+      const u = newUnion([personId, nid], { status: fd.get('status'), since: (fd.get('since') || '').trim() });
+      // children ticked as theirs too now hang from the couple
+      for (const lid of fd.getAll('kid')) if (S.links[lid]) S.links[lid].union = u;
+      pruneUnions();
     }
     if (kind === 'child') {
       let uid = fd.get('with');

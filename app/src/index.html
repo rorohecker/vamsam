@@ -28,7 +28,13 @@
         <input id="finder" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="finder-list" autocomplete="off" spellcheck="false" title="Find someone (Ctrl+F)">
         <ul id="finder-list" class="finder-list" role="listbox" hidden></ul>
       </div>
-      <span id="finder-suffix">related to you?</span>
+      <span id="finder-suffix">related to</span>
+      <div class="finder-box from-box" id="from-wrap">
+        <input id="from-input" class="from-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="from-list" autocomplete="off" spellcheck="false" placeholder="you" aria-label="Compared with" title="Compare with someone else (you by default)">
+        <button type="button" class="from-reset" id="from-reset" aria-label="Compare with me again" title="Back to you" hidden>✕</button>
+        <ul id="from-list" class="finder-list" role="listbox" hidden></ul>
+      </div>
+      <span id="finder-q">?</span>
     </div>
     <div class="tools">
       <button id="undo" class="icon-btn" aria-label="Undo" title="Undo (Ctrl+Z)">
@@ -56,6 +62,7 @@
         <button data-menu="versions">Saved versions…</button>
         <button data-menu="whoami">Change who I am…</button>
         <button data-menu="bdays">Upcoming birthdays…</button>
+        <button data-menu="links">Check family links…</button>
         <hr>
         <div class="menu-row" role="group" aria-label="Text size"><span>Text size</span>
           <button data-size="-1" aria-label="Smaller text">A−</button>
@@ -97,6 +104,15 @@
       <path d="M200 280C240 212 280 182 320 164C360 148 400 152 440 128C470 112 485 92 500 88V280Z" fill="url(#mtn)" filter="url(#wash)"/>
     </svg>
 
+    <div class="stage-top">
+      <div class="side-pills" id="side-pills" role="group" aria-label="Which side of the family">
+        <button type="button" data-side="" aria-pressed="true">Both sides</button>
+        <button type="button" data-side="dad" aria-pressed="false">Dad’s side</button>
+        <button type="button" data-side="mum" aria-pressed="false">Mum’s side</button>
+      </div>
+      <div class="rel-key" id="rel-key" hidden aria-live="polite"></div>
+    </div>
+
     <details class="legend-box"><summary>Key</summary><div class="legend">
       <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#1E1B17" stroke-width="2.5"/></svg>Father’s side</div>
       <div><svg width="28" height="8" aria-hidden="true"><path d="M1 4H27" stroke="#1E1B17" stroke-width="2.5"/></svg>Birth</div>
@@ -107,6 +123,11 @@
       <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#8C867B" stroke-width="2.5"/></svg>Married in</div>
       <div><svg width="28" height="10" aria-hidden="true"><path d="M1 3H27M1 7H27" stroke="#1E1B17" stroke-width="1.5" stroke-dasharray="5 4"/></svg>Divorced</div>
       <div class="wide"><svg width="16" height="16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5" fill="#B8321E"/></svg>Red seal marks who you’re looking at</div>
+      <div class="wide sub">When you pick someone</div>
+      <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#3F7A4C" stroke-width="2.5"/></svg>Their parents</div>
+      <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#C2841A" stroke-width="2.5"/></svg>Brothers &amp; sisters</div>
+      <div><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#7B4A8E" stroke-width="2.5"/></svg>Their children</div>
+      <div><svg width="28" height="8" aria-hidden="true"><path d="M1 4H27" stroke="#B8321E" stroke-width="3.5"/></svg>How they’re related to you</div>
     </div></details>
 
     <div class="zoom">
@@ -165,6 +186,7 @@
 <dialog id="viewer-dialog" class="viewer-dlg" aria-label="Photo"></dialog>
 <dialog id="record-dialog" class="dlg" aria-labelledby="record-title"></dialog>
 <dialog id="merge-dialog" class="dlg merge" aria-labelledby="merge-title"></dialog>
+<dialog id="fix-dialog" class="dlg" aria-labelledby="fix-title"></dialog>
 <dialog id="file-dialog" class="dlg" aria-labelledby="file-title"></dialog>
 <dialog id="help-dialog" class="dlg small" aria-labelledby="help-title">
   <form method="dialog">
@@ -177,6 +199,7 @@
       <dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Your family trees</dd>
       <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Text size</dd>
       <dt><kbd>Home</kbd></dt><dd>Go to me</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Pick yourself again, keeping the tree where it is</dd>
     </dl>
     <p class="fine">On a Mac, use <kbd>⌘</kbd> instead of Ctrl.</p>
     <div class="actions"><button class="btn primary" value="ok">Done</button></div>

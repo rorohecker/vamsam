@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TABLES: [&str; 6] = ["people", "unions", "links", "photos", "meta", "media"];
 /// Photos and recordings: the bytes, kept apart from their details (table `media`) and loaded only when shown.
+#[allow(dead_code)]
 pub const MEDIA_DATA: &str = "media_data";
 /// Largest single photo or recording accepted.
 pub const MAX_MEDIA_BYTES: usize = 60 * 1024 * 1024;
@@ -233,6 +234,7 @@ impl Store {
 
     /// Writes a family file. `share` strips private notes, personal terms and history.
     /// `stamp` (JSON: who made the file, when, with which app version) is stored as meta 'shared'.
+    #[allow(dead_code)]
     pub fn export(conn: &Connection, dest: &Path, share: bool, stamp: Option<&str>) -> Res<()> {
         Self::export_with(conn, dest, share, false, stamp)
     }
@@ -458,8 +460,24 @@ impl Store {
 mod tests {
     use super::*;
 
+    /// All test folders live in one place; ones left from earlier runs (over an hour old) are removed.
+    fn tests_dir() -> PathBuf {
+        let d = std::env::temp_dir().join("vamsam-tests");
+        let _ = fs::create_dir_all(&d);
+        if let Ok(rd) = fs::read_dir(&d) {
+            for e in rd.flatten() {
+                let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map_or(false, |a| a.as_secs() > 3600);
+                if old {
+                    let _ = fs::remove_dir_all(e.path());
+                    let _ = fs::remove_file(e.path());
+                }
+            }
+        }
+        d
+    }
+
     fn tmp_root(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("vamsam-test-{name}-{}", new_id()));
+        let p = tests_dir().join(format!("{name}-{}", new_id()));
         let _ = fs::remove_dir_all(&p);
         p
     }
@@ -575,7 +593,7 @@ mod tests {
     #[test]
     fn import_rejects_non_family_files() {
         let s = Store::new(tmp_root("bad")).unwrap();
-        let f = std::env::temp_dir().join(format!("not-a-tree-{}.vamsam", new_id()));
+        let f = tests_dir().join(format!("not-a-tree-{}.vamsam", new_id()));
         fs::write(&f, b"hello").unwrap();
         assert!(s.import(&f).is_err());
     }

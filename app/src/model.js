@@ -471,3 +471,57 @@ export function pruneUnions() {
     }
   }
 }
+
+/**
+ * Children recorded with only one parent, when that parent has exactly one partner in the tree.
+ * This happens when a parent is added first and their husband or wife later. Each suggestion:
+ * { key, parent, other, couple, links: [link ids], kids: [child ids] }.
+ */
+export function loneParentFixes() {
+  const out = [];
+  for (const solo of Object.values(S.unions)) {
+    if (solo.partners.length !== 1) continue;
+    const parent = solo.partners[0];
+    if (!S.people[parent]) continue;
+    const links = linksOfUnion(solo.id).filter((l) => S.people[l.child] && l.type !== 'step');
+    if (!links.length) continue;
+    const couples = unionsOf(parent).filter((u) => u.partners.length === 2 && u.partners.every((p) => S.people[p]));
+    if (couples.length !== 1) continue; // several partners: can't tell which one
+    const couple = couples[0];
+    const other = couple.partners.find((p) => p !== parent);
+    // skip a child who is already linked to the couple too
+    const already = new Set(linksOfUnion(couple.id).map((l) => l.child));
+    const ok = links.filter((l) => !already.has(l.child));
+    if (!ok.length) continue;
+    out.push({ key: solo.id, parent, other, couple: couple.id, links: ok.map((l) => l.id), kids: ok.map((l) => l.child) });
+  }
+  return out;
+}
+/** Moves the children of the chosen suggestions to the couple. Call inside mutate. */
+export function applyParentFixes(fixes) {
+  for (const f of fixes) for (const id of f.links) if (S.links[id] && S.unions[f.couple]) S.links[id].union = f.couple;
+  pruneUnions();
+}
+
+/** Someone's father and mother (birth or adoptive), guessing by gender when it isn't set. */
+export function fatherMother(id) {
+  const ps = parentsOf(id).filter((x) => x.type !== 'step').map((x) => x.id);
+  let father = ps.find((p) => P(p)?.gender === 'male');
+  let mother = ps.find((p) => P(p)?.gender === 'female');
+  if (!father) father = ps.find((p) => p !== mother);
+  if (!mother) mother = ps.find((p) => p !== father);
+  return { father, mother };
+}
+/**
+ * One side of a person's family: `which` is 'dad' or 'mum'. That parent's ancestors and all their
+ * descendants (aunts, uncles, cousins…), the person, their brothers and sisters and their own
+ * descendants, plus everyone's husbands and wives.
+ */
+export function familySide(id, which) {
+  const { father, mother } = fatherMother(id);
+  const par = which === 'dad' ? father : mother;
+  const out = new Set(descendantsOf([id, ...siblingsOf(id).keys()]));
+  if (par) for (const x of descendantsOf([...ancestorsOf(par)])) out.add(x);
+  for (const x of [...out]) for (const p of partnersOf(x)) out.add(p.id);
+  return { people: out, parent: par || null };
+}

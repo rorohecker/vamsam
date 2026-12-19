@@ -6,6 +6,7 @@ import { P, parentsOf, childrenOf, partnersOf, coChildren, birthYear } from './m
 export const NODE_GAP = 128; // between partners
 export const BLOCK_GAP = 150; // between couples/singles
 export const GEN_GAP = 210; // between generations
+export const FAMILY_GAP = 70; // extra space between brothers & sisters of different families
 
 function arrange(comp, order) {
   if (comp.length === 1) return comp;
@@ -100,13 +101,25 @@ export function computeLayout(visible, rootId) {
   const visParents = (id) => parentsOf(id).filter((x) => visible.has(x.id)).map((x) => x.id);
   const visKids = (id) => childrenOf(id).filter((x) => visible.has(x.id)).map((x) => x.id);
   const avg = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
+  // which family someone grew up in (their parents' couple), so different families can be set apart
+  const famOf = (id) =>
+    parentsOf(id)
+      .filter((x) => visible.has(x.id) && x.type !== 'step')
+      .map((x) => x.union)
+      .sort()[0] || null;
+  const gapBetween = (a, b) => {
+    const fa = famOf(a.members[a.members.length - 1]);
+    const fb = famOf(b.members[0]);
+    return BLOCK_GAP + (fa && fb && fa !== fb ? FAMILY_GAP : fa !== fb ? FAMILY_GAP / 2 : 0);
+  };
 
   const pack = (row) => {
     let cursor = 0;
-    for (const b of row) {
+    row.forEach((b, i) => {
+      if (i) cursor += gapBetween(row[i - 1], b);
       b.x = cursor + b.w / 2;
-      cursor = b.x + b.w / 2 + BLOCK_GAP;
-    }
+      cursor = b.x + b.w / 2;
+    });
     const shift = cursor / 2;
     for (const b of row) b.x -= shift;
   };
@@ -169,7 +182,7 @@ export function computeLayout(visible, rootId) {
     for (let pass = 0; pass < 40; pass++) {
       let moved = false;
       for (let i = 1; i < row.length; i++) {
-        const need = row[i - 1].x + row[i - 1].w / 2 + BLOCK_GAP + row[i].w / 2;
+        const need = row[i - 1].x + row[i - 1].w / 2 + gapBetween(row[i - 1], row[i]) + row[i].w / 2;
         const ov = need - row[i].x;
         if (ov > 0.5) {
           row[i - 1].x -= ov / 2;
