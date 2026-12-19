@@ -86,7 +86,8 @@ export function openAdd(dialog, kind, personId) {
       </fieldset>
       <div class="grid2">
         <div class="fld"><label for="a-given">Given name</label><input id="a-given" name="given" required autocomplete="off"></div>
-        <div class="fld"><label for="a-family">Family name</label><input id="a-family" name="family" value="${esc(famDefault)}" autocomplete="off"></div>
+        <div class="fld"><label for="a-middle">Middle name</label><input id="a-middle" name="middle" placeholder="Optional" autocomplete="off"></div>
+        <div class="fld wide"><label for="a-family">Family name</label><input id="a-family" name="family" value="${esc(famDefault)}" autocomplete="off"></div>
         <div class="wide">${dateInputs('born', '', 'Birthday', { idPrefix: 'a' })}</div>
         <div class="fld wide check"><label><input type="checkbox" name="deceased"> No longer living</label></div>
         ${extra}
@@ -135,6 +136,7 @@ function apply(kind, personId, fd, born) {
   return mutate(() => {
     const nid = newPerson({
       given: fd.get('given').trim(),
+      middle: (fd.get('middle') || '').trim(),
       family: (fd.get('family') || '').trim(),
       gender: fd.get('gender') || '',
       born,

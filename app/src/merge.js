@@ -15,6 +15,7 @@ import { NAKSHATRAS, RASIS, TAMIL_MONTHS } from './astro.js';
 
 const LABELS = {
   given: 'First name',
+  middle: 'Middle name',
   family: 'Family name',
   birthName: 'Birth name',
   nickname: 'Nickname',

@@ -928,7 +928,7 @@ function searchPeople(q) {
   const self = selfId();
   const rows = Object.values(S.people).map((p) => {
     const rel = self ? relate(self, p.id) : null;
-    const hay = norm([p.given, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin, personStatus(p.id).label, p.livesIn].join(' '));
+    const hay = norm([p.given, p.middle, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin, personStatus(p.id).label, p.livesIn].join(' '));
     return { p, rel, hay, name: fullName(p) };
   });
   if (!n) return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -1206,6 +1206,7 @@ $('#welcome-form').addEventListener('submit', (e) => {
     const id = mutate(() =>
       newPerson({
         given: fd.get('given').trim(),
+        middle: (fd.get('middle') || '').trim(),
         family,
         gender: fd.get('gender') === 'other' ? '' : fd.get('gender'),
         born: readDate(form, 'born'),

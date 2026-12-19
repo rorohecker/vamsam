@@ -41,7 +41,7 @@
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 16h12M4 16V10h10v6M4 12.5c1.5 1 3 1 4.5 0s3-1 5.5 0"/><path d="M9 10V7"/><path d="M9 3.2c.9 1 .9 1.9 0 2.6-.9-.7-.9-1.6 0-2.6z" fill="currentColor"/></svg>
         <span class="badge" id="bday-badge" hidden></span>
       </button>
-      <label class="toggle" title="Show Tamil script"><input type="checkbox" id="tamil-toggle"><span lang="ta">தமிழ்</span></label>
+      <label class="toggle" title="Show Tamil words and script"><input type="checkbox" role="switch" id="tamil-toggle" aria-label="Show Tamil"><span class="toggle-text" lang="ta">தமிழ்</span></label>
       <span id="save-status" class="save-status" role="status">Saved</span>
       <button id="menu-btn" class="icon-btn" aria-label="More options" aria-haspopup="true" aria-expanded="false">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/></svg>
@@ -137,8 +137,9 @@
       </fieldset>
       <div class="grid2">
         <div class="fld"><label for="w-given">Your given name</label><input id="w-given" name="given" required autocomplete="given-name"></div>
+        <div class="fld"><label for="w-middle">Middle name</label><input id="w-middle" name="middle" placeholder="Optional" autocomplete="additional-name"></div>
         <div class="fld"><label for="w-family">Family name</label><input id="w-family" name="family" autocomplete="family-name"></div>
-        <div class="fld wide"><label for="w-place">Lives in</label><input id="w-place" name="livesIn" autocomplete="address-level2"></div>
+        <div class="fld"><label for="w-place">Lives in</label><input id="w-place" name="livesIn" autocomplete="address-level2"></div>
         <div class="wide" id="w-born-slot"></div>
       </div>
       <div class="actions">

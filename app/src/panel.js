@@ -143,6 +143,7 @@ export function renderPanel(el, id, ctx) {
     <summary>Details</summary>
     <div class="grid2">
       ${field(id, 'given', 'Given name')}
+      ${field(id, 'middle', 'Middle name', { placeholder: 'Optional' })}
       ${field(id, 'family', 'Family name')}
       <div class="fld"><label for="f-gender">Gender</label>
         <select id="f-gender" data-field="gender">${opts([['', '—'], ['male', 'Male'], ['female', 'Female'], ['other', 'Other']], p.gender || '')}</select></div>
@@ -284,6 +285,11 @@ function bind(el, id, ctx) {
       }, { key: `${id}.${key}` });
       // structural fields need the panel redrawn; text fields only the tree
       ctx.onChange(['living', 'gender', 'relStatus', 'nakshatra', 'rasi', 'tamilMonth', 'birthTime'].includes(key));
+      if (['given', 'middle', 'family', 'nickname'].includes(key)) {
+        const h = el.querySelector('.p-title h2');
+        if (h) h.textContent = fullName(P(id));
+      }
+      if (key === 'livesIn' || key === 'birthPlace') refreshSub(el, id);
     });
   });
   el.querySelectorAll('[data-date]').forEach((f) => {

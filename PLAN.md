@@ -78,4 +78,9 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   newer files open with a notice to update. Older files (no edit times / removed list) still merge.
   The SQLite schema is unchanged, so older apps keep reading newer files.
 
+## Done in 0.5.1
+
+- Middle names (welcome, add, panel, search, merge); name heading updates while typing
+- Tamil toggle redrawn as a proper on/off switch
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

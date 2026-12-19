@@ -15,7 +15,7 @@ export function loadSample() {
     const add = (given, family, gender, born, extra = {}) => newPerson({ given, family, gender, born, ...extra });
     const krishnan = add('Krishnan', 'Raman', 'male', '1938', { living: false, died: '2015', birthPlace: 'Madurai, India' });
     const lakshmi = add('Lakshmi', 'Raman', 'female', soon(1942, 12), { nakshatra: '7', rasi: '3', occupation: 'Retired teacher', nativePlace: 'Madurai', kulaDeivam: 'Meenakshi Amman', livesIn: 'Madurai, India' });
-    const robert = add('Robert', 'Hale', 'male', '1940-02-14', { livesIn: 'Leeds, UK' });
+    const robert = add('Robert', 'Hale', 'male', '1940-02-14', { middle: 'James', livesIn: 'Leeds, UK' });
     const margaret = add('Margaret', 'Hale', 'female', '1943', { living: false, died: '2019', birthPlace: 'Leeds, UK' });
     const kavitha = add('Kavitha', 'Suresh', 'female', '1966', {
       birthName: 'Kavitha Raman',

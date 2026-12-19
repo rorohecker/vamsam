@@ -1,6 +1,6 @@
 // The family data, every change to it, autosave and undo.
 //
-// person: { id, given, family, birthName, nickname, nativeName, gender, born, birthPlace,
+// person: { id, given, middle, family, birthName, nickname, nativeName, gender, born, birthPlace,
 //           living, died, deathPlace, livesIn, placesLived, phone, email, address,
 //           notes (private), callLatin, callTamil (what you call them), hasPhoto }
 // union:  { id, partners: [personId, personId?], status, since }   (a couple, or a single parent)
@@ -284,7 +284,7 @@ export function shortName(p) {
 }
 export function fullName(p) {
   if (!p) return '';
-  const n = [p.given, p.family].filter(Boolean).join(' ');
+  const n = [p.given, p.middle, p.family].filter(Boolean).join(' ');
   return n || p.nickname || 'Unnamed';
 }
 export function initial(p) {
