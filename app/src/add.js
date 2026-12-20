@@ -13,12 +13,23 @@ const GENDER_WORDS = {
 };
 const TITLES = { parent: 'Add a parent', child: 'Add a child', sibling: 'Add a sibling', partner: 'Add a partner' };
 
+/**
+ * The family name a new brother or sister most likely has: their shared parents' (the father's when
+ * both are shared), not the person's own, which may be a married name. `shares` is the picked
+ * "Shares which parents" value. With no parents in the tree, the person's own family name.
+ */
+function siblingFamily(p, shares) {
+  const ids = shares?.startsWith('u:') ? S.unions[shares.slice(2)]?.partners || [] : shares?.startsWith('p:') ? [shares.slice(2)] : [];
+  const ps = ids.map(P).filter((x) => x && x.family);
+  return (ps.find((x) => x.gender === 'male') || ps[0])?.family || p.family || '';
+}
+
 /** Opens the dialog; resolves with the new person's id, or null if cancelled. */
 export function openAdd(dialog, kind, personId) {
   const p = P(personId);
   const name = esc(shortName(p));
   const [m, f, o] = GENDER_WORDS[kind];
-  const famDefault = kind === 'child' || kind === 'sibling' ? p.family || '' : '';
+  const famDefault = kind === 'child' ? p.family || '' : '';
   // a parent of someone who has died has very likely died too (the box can be unticked)
   const deadAbove = kind === 'parent' && p.living === false;
 
@@ -106,9 +117,10 @@ export function openAdd(dialog, kind, personId) {
       <div class="grid2">
         <div class="fld"><label for="a-given">Given name</label><input id="a-given" name="given" required autocomplete="off"></div>
         <div class="fld"><label for="a-middle">Middle name</label><input id="a-middle" name="middle" placeholder="Optional" autocomplete="off"></div>
-        <div class="fld wide"><label for="a-family">Family name</label><input id="a-family" name="family" value="${esc(famDefault)}" autocomplete="off"></div>
+        <div class="fld"><label for="a-family">Family name</label><input id="a-family" name="family" value="${esc(famDefault)}" autocomplete="off"></div>
         <div class="fld"><label for="a-nick">Known as</label><input id="a-nick" name="nickname" placeholder="Everyday name, e.g. Ravi" autocomplete="off"></div>
         <div class="fld"><label for="a-bplace">Birthplace</label><input id="a-bplace" name="birthPlace" placeholder="Town or city" autocomplete="off"></div>
+        <div class="fld"><label for="a-lives">Lives in</label><input id="a-lives" name="livesIn" placeholder="Where they live now" autocomplete="off"></div>
         <div class="wide">${dateInputs('born', '', 'Birthday', { idPrefix: 'a' })}</div>
         <div class="fld"><label for="a-star">Star (nakshatram)</label>
           <select id="a-star" name="nakshatra"><option value="">—</option>${NAKSHATRAS.map(([l], i) => `<option value="${i}">${l}</option>`).join('')}</select></div>
@@ -142,6 +154,18 @@ export function openAdd(dialog, kind, personId) {
   if (typeSel && kind === 'parent') {
     typeSel.addEventListener('change', syncType);
     syncType();
+  }
+  // a sibling takes the family name of the parents they share; it follows the parents picked
+  // until the box is typed in
+  if (kind === 'sibling') {
+    let typed = false;
+    const fam = form.family;
+    const fill = () => {
+      if (!typed) fam.value = siblingFamily(p, form.querySelector('[name=shares]:checked')?.value);
+    };
+    fam.addEventListener('input', () => (typed = true));
+    form.querySelectorAll('[name=shares]').forEach((r) => r.addEventListener('change', fill));
+    fill();
   }
 
   return new Promise((resolve) => {
@@ -180,6 +204,7 @@ function apply(kind, personId, fd, born, diedOn) {
         [
           ['nickname', (fd.get('nickname') || '').trim()],
           ['birthPlace', (fd.get('birthPlace') || '').trim()],
+          ['livesIn', (fd.get('livesIn') || '').trim()],
           ['died', diedOn],
           ['nakshatra', fd.get('nakshatra') || ''],
           ['rasi', fd.get('rasi') || ''],

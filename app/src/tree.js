@@ -252,7 +252,7 @@ export function drawTree(world, ctx) {
 
 /* ---------------- pan & zoom ---------------- */
 
-export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents }) {
+export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap }) {
   const v = { tx: 0, ty: 0, k: 1 };
   const apply = () => world.setAttribute('transform', `translate(${v.tx} ${v.ty}) scale(${v.k})`);
   // Sizes in the SVG's own CSS pixels. With page zoom (text size in the browser version) these
@@ -332,6 +332,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents }) {
       if (add) onAddParents?.(add.dataset.id);
       const hit = drag.target.closest?.('.hit');
       if (hit) onTap(hit.dataset.id);
+      if (!add && !hit) onEmptyTap?.();
     }
     drag = null;
     svg.classList.remove('is-dragging');

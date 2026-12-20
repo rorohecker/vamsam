@@ -300,6 +300,16 @@ export function planMerge(theirs) {
     }
   }
 
+  // who each item is about, so the review can be gone through person by person
+  const row = (table, id) => T[table]?.[id] || S[table]?.[id] || {};
+  for (const it of items) {
+    if (it.table === 'people' || it.table === 'photos') it.who = it.id;
+    else if (it.table === 'unions') it.who = (row('unions', it.id).partners || []).find(Boolean) || '';
+    else if (it.table === 'links') it.who = row('links', it.id).child || '';
+    else if (it.table === 'media') it.who = row('media', it.id).person || '';
+    it.whoName = it.who ? nameIn(it.who, T) : 'Others';
+  }
+
   const counts = {
     new: items.filter((i) => i.group === 'new').length,
     rels: items.filter((i) => i.group === 'rels').length,

@@ -19,8 +19,10 @@ import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './ta
 import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
 
 const $ = (s) => document.querySelector(s);
-// from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on the selected person's family.
-const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side: '' };
+// from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on one person's family.
+// sideOf: whose family the side filter shows. It is fixed when the filter is turned on and stays put while
+// others are picked or added; only a tap on empty space (or "Both sides") lets it go.
+const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side: '', sideOf: null };
 /** Who relationships are worked out from: the person picked in "related to", else you. */
 const fromId = () => (ui.from && P(ui.from) ? ui.from : selfId());
 const T = window.__TAURI__;
@@ -32,6 +34,7 @@ const viewport = makeViewport(svg, world, {
   onTap: (id) => select(id),
   onDoubleTap: (id) => select(id, true),
   onAddParents: (id) => addRelative('parent', id),
+  onEmptyTap: () => clearSide(),
 });
 
 /* ---------------- small helpers ---------------- */
@@ -124,8 +127,21 @@ function visibleSet() {
   return out;
 }
 
-/** Whose Dad's/Mum's side the filter shows: whoever is selected (you, if no one is). */
-const sideBase = () => (ui.selected && P(ui.selected) ? ui.selected : selfId());
+/**
+ * Whose Dad's/Mum's side the filter shows: the person it was turned on for while it is on,
+ * otherwise whoever is selected (you, if no one is).
+ */
+const sideBase = () =>
+  ui.side && P(ui.sideOf) ? ui.sideOf : ui.selected && P(ui.selected) ? ui.selected : selfId();
+
+/** Turns the side filter off (a tap on empty space), framing the whole tree again. */
+function clearSide() {
+  if (!ui.side) return;
+  ui.side = '';
+  ui.sideOf = null;
+  renderAll();
+  viewport.fit(ui.pos);
+}
 
 /**
  * The layout only depends on who is shown, how they are linked, and age order, so it is kept
@@ -273,7 +289,11 @@ function renderFinder() {
     const missing = (s === 'dad' && !father) || (s === 'mum' && !mother);
     b.setAttribute('aria-pressed', String(s === ui.side));
     b.classList.toggle('is-missing', missing);
-    b.title = missing ? `${mine ? 'Your' : whose} ${s === 'dad' ? 'father' : 'mother'} isn’t in the tree yet` : '';
+    b.title = missing
+      ? `${mine ? 'Your' : whose} ${s === 'dad' ? 'father' : 'mother'} isn’t in the tree yet`
+      : s && s === ui.side
+        ? 'Stays on while you pick or add people. Click empty space (or press Esc) to see everyone.'
+        : '';
     b.textContent = s ? `${whose}${whose ? (s === 'dad' ? 'dad’s' : 'mum’s') : s === 'dad' ? 'Dad’s' : 'Mum’s'} side` : 'Both sides';
   });
 }
@@ -318,6 +338,11 @@ function renderAll() {
     return;
   }
   if (!P(ui.selected)) ui.selected = selfId() || Object.keys(S.people)[0];
+  // the person the side filter is pinned to was removed: the filter goes with them
+  if (ui.side && !P(ui.sideOf)) {
+    ui.side = '';
+    ui.sideOf = null;
+  }
   const sides = renderTree();
   renderPanelNow(sides);
   renderFinder();
@@ -327,14 +352,8 @@ function renderAll() {
 
 function select(id, center = false) {
   if (!P(id)) return;
-  const before = ui.side ? [...ui.pos.keys()].sort().join() : '';
   ui.selected = id;
   renderAll();
-  // with a side filter on, picking someone shows *their* side: show it whole
-  if (ui.side && [...ui.pos.keys()].sort().join() !== before) {
-    viewport.fit(ui.pos);
-    return;
-  }
   if (center) {
     const p = ui.pos.get(id);
     if (p) viewport.centerOn(p.x, p.y);
@@ -360,6 +379,7 @@ async function show(id, { ask = true } = {}) {
   ui.view = 'everyone';
   ui.from = null; // a person from the last tree means nothing here
   ui.side = '';
+  ui.sideOf = null;
   renderAll();
   fitSoon();
   if (tree.newer) newerNotice(tree.newer);
@@ -541,10 +561,23 @@ async function reviewMerge(rows, source) {
     return n;
   };
 
-  const itemHtml = (it, i) => {
+  // by person: a small label on each item says what kind of change it is
+  const kindTag = (it) =>
+    it.group === 'new'
+      ? 'New person'
+      : it.group === 'rels'
+        ? it.table === 'unions' ? 'New couple' : 'New parent link'
+        : it.group === 'media'
+          ? it.mediaKind === 'audio' ? 'New recording' : 'New photo'
+          : it.group === 'changed'
+            ? it.kind === 'photo' ? 'Profile photo' : it.table === 'people' ? 'Changed details' : it.table === 'unions' ? 'Couple details' : it.table === 'media' ? 'Photo details' : 'Parent link'
+            : it.group === 'theyRemoved' ? 'Removed in their copy' : 'You removed this earlier';
+
+  const itemHtml = (it, i, byPerson) => {
+    const tag = byPerson ? `<em class="m-kind">${esc(kindTag(it))}</em>` : '';
     if (it.kind === 'change')
       return `<li class="m-item m-change">
-        <div class="m-head"><b>${esc(it.title)}</b></div>
+        <div class="m-head">${tag}<b>${esc(it.title)}</b></div>
         <table class="m-fields">
           <thead><tr><th></th><th>Yours</th><th>${esc(f.by === 'This' ? 'In the file' : `${f.by.replace(/’s$/, '')}’s`)}</th></tr></thead>
           <tbody>${it.fields
@@ -560,19 +593,48 @@ async function reviewMerge(rows, source) {
       </li>`;
     if (it.kind === 'photo')
       return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
-        <span class="m-text"><b>${esc(it.title)}</b><span>New profile photo</span></span>
+        <span class="m-text">${tag}<b>${esc(it.title)}</b><span>New profile photo</span></span>
         <span class="m-photos">${thumb(it.mine, 'Yours')}<span aria-hidden="true">→</span>${thumb(it.theirs, 'Theirs')}</span></label></li>`;
     if (it.table === 'media' && it.kind === 'add')
       return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
         ${it.mediaKind === 'photo' ? `<img class="m-thumb sq" data-file-media="${esc(it.id)}" alt="">` : '<span class="m-thumb none rec">▶</span>'}
-        <span class="m-text"><b>${esc(it.title)}</b><span>${esc(it.detail || '')}</span></span>
+        <span class="m-text">${tag}<b>${esc(it.title)}</b><span>${esc(it.detail || '')}</span></span>
         ${it.mediaKind === 'audio' ? `<button type="button" class="text-btn" data-listen="${esc(it.id)}">Listen</button>` : ''}</label></li>`;
     return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
       ${it.kind === 'add' && it.table === 'people' ? thumb(it.photo, '') : ''}
-      <span class="m-text"><b>${esc(it.title)}</b>${it.years ? `<span>${esc(it.years)}</span>` : ''}<span>${esc(it.detail || '')}</span></span></label></li>`;
+      <span class="m-text">${tag}<b>${esc(it.title)}</b>${it.years ? `<span>${esc(it.years)}</span>` : ''}<span>${esc(it.detail || '')}</span></span></label></li>`;
   };
 
+  /** Everyone the file has something about, by name; the rest ("Others") last. */
+  const people = () => {
+    const byWho = new Map();
+    plan.items.forEach((it, i) => {
+      const k = it.who || '';
+      if (!byWho.has(k)) byWho.set(k, { key: k, name: it.who ? it.whoName : 'Others', list: [] });
+      byWho.get(k).list.push([it, i]);
+    });
+    return [...byWho.values()].sort((a, b) => (!a.key) - (!b.key) || a.name.localeCompare(b.name));
+  };
+  const personHtml = (g) => `<section class="m-group m-person">
+      <h3><label class="m-who"><input type="checkbox" data-who="${esc(g.key)}"><span class="m-who-name">${esc(g.name)}</span></label><span>${g.list.length}</span></h3>
+      <ul>${g.list.map(([it, i]) => itemHtml(it, i, true)).join('')}</ul></section>`;
+  /** Ticks each person fully, partly (some of their changes) or not at all. */
+  const syncPeople = () => {
+    d.querySelectorAll('[data-who]').forEach((box) => {
+      // each detail of a change counts on its own, so taking one of two shows as partly ticked
+      const picks = plan.items
+        .filter((it) => (it.who || '') === box.dataset.who)
+        .flatMap((it) => (it.kind === 'change' ? it.fields.map((x) => x.pick === 'theirs') : [it.on]));
+      const n = picks.filter(Boolean).length;
+      box.checked = n === picks.length;
+      box.indeterminate = n > 0 && n < picks.length;
+      box.title = n === picks.length ? 'Taking all of their changes for this person' : n ? 'Taking some of their changes for this person' : 'Taking none of their changes for this person';
+    });
+  };
+  let byPerson = L.mergeView !== 'kind';
+
   const draw = () => {
+    const keepScroll = d.scrollTop;
     const c = plan.counts;
     const summary = [
       c.new && plural(c.new, 'new person', 'new people'),
@@ -587,14 +649,24 @@ async function reviewMerge(rows, source) {
         <p class="hint">${esc(src.name)}${esc(f.at)} · ${esc(summary.join(' · '))}. Nothing changes until you press Merge.</p>
         ${src.newer ? `<p class="m-note">Made with a newer Vamsam${src.app ? ` (${esc(src.app)})` : ''}. Details this version doesn’t know are still kept.</p>` : ''}
         ${src.old ? '<p class="m-note">Made with an older Vamsam, so it can’t say which side changed a detail last. Check the suggestions below.</p>' : ''}
-        <div class="m-bulk"><button type="button" class="text-btn" data-all="theirs">Use all of theirs</button><button type="button" class="text-btn" data-all="mine">Keep all of mine</button></div>
+        <div class="m-bulk">
+          <div class="m-view" role="group" aria-label="Show changes">
+            <button type="button" data-view="person" aria-pressed="${byPerson}">By person</button><button type="button" data-view="kind" aria-pressed="${!byPerson}">By kind</button>
+          </div>
+          <button type="button" class="text-btn" data-all="theirs">Use all of theirs</button><button type="button" class="text-btn" data-all="mine">Keep all of mine</button>
+        </div>
+        ${byPerson ? '<p class="fine m-lede">Tick a person to take everything their copy has about them, or untick to leave them as they are in yours. Each change can still be picked on its own.</p>' : ''}
         <div class="m-groups">
-          ${GROUPS.map(([g, title, sub]) => {
-            const list = plan.items.map((it, i) => [it, i]).filter(([it]) => it.group === g);
-            if (!list.length) return '';
-            return `<section class="m-group"><h3>${esc(title)} <span>${list.length}</span></h3><p class="fine">${esc(sub)}</p>
+          ${
+            byPerson
+              ? people().map(personHtml).join('')
+              : GROUPS.map(([g, title, sub]) => {
+                  const list = plan.items.map((it, i) => [it, i]).filter(([it]) => it.group === g);
+                  if (!list.length) return '';
+                  return `<section class="m-group"><h3>${esc(title)} <span>${list.length}</span></h3><p class="fine">${esc(sub)}</p>
               <ul>${list.map(([it, i]) => itemHtml(it, i)).join('')}</ul></section>`;
-          }).join('')}
+                }).join('')
+          }
         </div>
         <div class="actions sticky">
           <span class="fine m-count" aria-live="polite"></span>
@@ -603,6 +675,8 @@ async function reviewMerge(rows, source) {
         </div>
       </form>`;
     refreshCount();
+    syncPeople();
+    d.scrollTop = keepScroll;
     // previews come from the file itself
     d.querySelectorAll('[data-file-media]').forEach(async (img) => {
       try {
@@ -621,9 +695,28 @@ async function reviewMerge(rows, source) {
   };
   d.onchange = (e) => {
     const t = e.target;
+    if (t.dataset.who !== undefined) {
+      // a person ticked or unticked: all of their changes follow (boxes updated in place, so the
+      // list doesn't jump and photo previews aren't loaded again)
+      plan.items.forEach((it, i) => {
+        if ((it.who || '') !== t.dataset.who) return;
+        if (it.kind === 'change')
+          it.fields.forEach((x, j) => {
+            x.pick = t.checked ? 'theirs' : 'mine';
+            const r = d.querySelector(`input[name="f${i}-${j}"][value="${x.pick}"]`);
+            if (r) r.checked = true;
+          });
+        else {
+          it.on = t.checked;
+          const c = d.querySelector(`[data-on="${i}"]`);
+          if (c) c.checked = t.checked;
+        }
+      });
+    }
     if (t.dataset.on !== undefined) plan.items[+t.dataset.on].on = t.checked;
     if (t.dataset.j !== undefined) plan.items[+t.dataset.i].fields[+t.dataset.j].pick = t.value;
     refreshCount();
+    syncPeople();
   };
   d.onclick = async (e) => {
     const listen = e.target.closest('[data-listen]');
@@ -631,6 +724,13 @@ async function reviewMerge(rows, source) {
       e.preventDefault();
       const a = new Audio(URL.createObjectURL(new Blob([await api.getFileMedia(source, listen.dataset.listen)], { type: plan.theirs.media[listen.dataset.listen]?.mime })));
       a.play().catch(() => toast('Couldn’t play that recording here', true));
+      return;
+    }
+    const view = e.target.closest('[data-view]')?.dataset.view;
+    if (view) {
+      byPerson = view === 'person';
+      setSetting('mergeView', view);
+      draw();
       return;
     }
     const all = e.target.closest('[data-all]')?.dataset.all;
@@ -1335,6 +1435,8 @@ makeCombo(peopleSearch, $('#people-search-list'), {
 $('#side-pills').addEventListener('click', (e) => {
   const b = e.target.closest('[data-side]');
   if (!b) return;
+  // pin the filter to whoever it is for now (kept if it was already on)
+  ui.sideOf = b.dataset.side ? sideBase() : null;
   ui.side = b.dataset.side;
   renderAll();
   viewport.fit(ui.pos);
@@ -1380,6 +1482,7 @@ async function addRelative(kind, personId) {
     renderAll();
     const p = ui.pos.get(nid);
     if (p) viewport.centerOn(p.x, p.y);
+    else if (ui.side) toast(`${shortName(P(nid))} isn’t on the side being shown. Click empty space (or press Esc) to see everyone.`);
   }
 }
 
@@ -1506,6 +1609,10 @@ document.addEventListener('keydown', (e) => {
     if (dir && ui.selected) {
       e.preventDefault();
       moveSelection(...dir);
+    } else if (k === 'escape' && ui.side) {
+      // like a tap on empty space: the Dad's/Mum's side filter goes
+      e.preventDefault();
+      clearSide();
     } else if (k === 'home') {
       e.preventDefault();
       if (selfId()) select(selfId());

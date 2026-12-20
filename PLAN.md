@@ -160,4 +160,10 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Wire jumps: unrelated branches in the same row get their own level, and where a line still crosses a branch, the branch hops over it.
 - Layout: brothers & sisters of someone on your line whose parents aren't in the tree sit right beside them (away from the in-laws); the partner with parents shown places a couple; dad's side always left and mum's side right of your parents; partner sides re-checked after spacing. On the real tree: crossings 18 -> 2.
 
+## Done in 0.8.5
+- Dad's/Mum's side filter stays on the person it was turned on for while others are picked or added; a click on empty space (or Esc) turns it off.
+- Merge review "By person": one tick per person takes or skips everything the other copy has about them (partly ticked when only some is taken); each change can still be picked alone. "By kind" keeps the old layout; the choice is remembered.
+- Add-a-relative form: "Lives in" next to Birthplace.
+- Adding a sibling fills in the family name of the parents they share (the father's when both), not the person's own, which may be a married name; it follows the parents picked until typed over.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

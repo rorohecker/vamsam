@@ -334,7 +334,18 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
 /* ---------- merge review ---------- */
 .dlg.merge { width: min(760px, 96vw); padding-bottom: 0; }
 .m-note { font: 500 13px/1.5 var(--gothic) !important; background: var(--paper); border-left: 3px solid var(--seal); padding: 8px 12px; }
-.m-bulk { display: flex; gap: 18px; justify-content: flex-end; margin: -6px 0 6px; }
+.m-bulk { display: flex; gap: 18px; justify-content: flex-end; align-items: center; margin: -6px 0 6px; }
+.m-view { display: flex; margin-right: auto; border: 1px solid var(--line); }
+.m-view button { height: 28px; padding: 0 12px; border: 0; background: transparent; font: 500 12px var(--mincho); color: var(--muted); cursor: pointer; }
+.m-view button + button { border-left: 1px solid var(--line); }
+.m-view button:hover { color: var(--ink); }
+.m-view button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.m-lede { margin: 4px 0 14px !important; font: 400 12px/1.5 var(--gothic) !important; color: var(--muted); }
+.m-who { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; min-width: 0; }
+.m-who input { width: 18px; height: 18px; accent-color: var(--seal); flex: none; margin: 0; }
+.m-group h3 .m-who-name { font: inherit; color: inherit; background: none; padding: 0; border-radius: 0; }
+.m-kind { font: 500 10px var(--gothic); font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: var(--seal); }
+.m-head .m-kind { display: block; margin-bottom: 2px; }
 .m-group { margin: 0 0 22px; }
 .m-group h3 { margin: 0; font: 700 17px var(--mincho); display: flex; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--ink); padding-bottom: 6px; }
 .m-group h3 span { font: 500 12px var(--gothic); color: var(--paper); background: var(--ink-2); border-radius: 9px; padding: 1px 8px; }
