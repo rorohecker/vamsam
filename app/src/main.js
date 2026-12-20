@@ -2,10 +2,10 @@ import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, auntsUnclesOf, ancestorsOf, descendantsOf,
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
-  loneParentFixes, applyParentFixes, familySide, fatherMother,
+  loneParentFixes, applyParentFixes, familySide, fatherMother, withRows,
 } from './model.js';
 import { planMerge, applyMerge, show as showValue } from './merge.js';
-import { api, isDesktop } from './store.js';
+import { api, isDesktop, filterRows } from './store.js';
 import { computeLayout } from './layout.js';
 import { drawTree, makeViewport, esc, REL } from './tree.js';
 import { renderPanel } from './panel.js';
@@ -94,6 +94,19 @@ function promptBox(title, label, value = '', okLabel = 'OK') {
     d.addEventListener('close', () => res(d.returnValue === 'ok' && inp.value.trim() ? inp.value.trim() : null), { once: true }),
   );
 }
+
+// Enter in a dialog's text box means OK. Without this the form's first button (Cancel) is its
+// default, so Enter in "Rename tree" or a password box quietly cancelled.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || !['text', 'password', 'search', 'email', 'tel', 'number', 'url'].includes(el.type)) return;
+  if (el.getAttribute('aria-expanded') === 'true') return; // a suggestion list handles its own Enter
+  const ok = el.closest('dialog form')?.querySelector('button.primary:not([type=button])');
+  if (!ok || ok.disabled) return;
+  e.preventDefault();
+  ok.click();
+});
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -382,6 +395,7 @@ async function show(id, { ask = true } = {}) {
   ui.sideOf = null;
   renderAll();
   fitSoon();
+  checkLinked().catch((e) => console.error('linked trees', e));
   if (tree.newer) newerNotice(tree.newer);
   else if (ask && !selfId() && Object.keys(S.people).length && !(L.skipWhoAmI || {})[id]) openWhoAmI(true);
   else if (ask) offerParentFixes(true);
@@ -455,6 +469,7 @@ function newerNotice(v) {
  * their changes), offer to review and merge it instead of keeping two copies.
  */
 async function importFile(path) {
+  if (!(await unlockFile(path))) return;
   const rows = await api.readFile(path);
   const uid = rows.meta?.info?.uid;
   const match = uid && (await api.listTrees()).find((t) => t.uid === uid);
@@ -508,6 +523,7 @@ async function pickAndMerge() {
   const file = await api.pickFile();
   if (!file) return;
   await safely(async () => {
+    if (!(await unlockFile(file))) return;
     const rows = await api.readFile(file);
     const uid = rows.meta?.info?.uid;
     if (uid !== tree.uid) {
@@ -540,7 +556,7 @@ const GROUPS = [
   ['youRemoved', 'You removed these earlier', 'Their copy still has them. Tick to bring them back.'],
 ];
 
-async function reviewMerge(rows, source) {
+async function reviewMerge(rows, source, opts = {}) {
   await flush();
   const plan = planMerge(rows);
   if (!plan.items.length) {
@@ -579,7 +595,7 @@ async function reviewMerge(rows, source) {
       return `<li class="m-item m-change">
         <div class="m-head">${tag}<b>${esc(it.title)}</b></div>
         <table class="m-fields">
-          <thead><tr><th></th><th>Yours</th><th>${esc(f.by === 'This' ? 'In the file' : `${f.by.replace(/’s$/, '')}’s`)}</th></tr></thead>
+          <thead><tr><th></th><th>Yours</th><th>${esc(opts.theirs || (f.by === 'This' ? 'In the file' : `${f.by.replace(/’s$/, '')}’s`))}</th></tr></thead>
           <tbody>${it.fields
             .map(
               (x, j) => `<tr>
@@ -645,7 +661,7 @@ async function reviewMerge(rows, source) {
     ].filter(Boolean);
     d.innerHTML = `
       <form method="dialog">
-        <h2 id="merge-title">Review ${esc(f.by === 'This' ? 'this file' : `${f.by} file`)}</h2>
+        <h2 id="merge-title">${esc(opts.title || `Review ${f.by === 'This' ? 'this file' : `${f.by} file`}`)}</h2>
         <p class="hint">${esc(src.name)}${esc(f.at)} · ${esc(summary.join(' · '))}. Nothing changes until you press Merge.</p>
         ${src.newer ? `<p class="m-note">Made with a newer Vamsam${src.app ? ` (${esc(src.app)})` : ''}. Details this version doesn’t know are still kept.</p>` : ''}
         ${src.old ? '<p class="m-note">Made with an older Vamsam, so it can’t say which side changed a detail last. Check the suggestions below.</p>' : ''}
@@ -752,14 +768,25 @@ async function reviewMerge(rows, source) {
     const done = mutate(() => applyMerge(plan));
     if (done.mediaIds?.length) await api.copyMedia(source, done.mediaIds); // the photos/recordings themselves
     await flush();
+    if (!opts.local) await api.adoptFileLock(source).catch(() => {}); // a newer family password travels with the file
     renderAll();
     fitSoon();
     const parts = [done.added && `${done.added} added`, done.changed && `${done.changed} updated`, done.removed && `${done.removed} removed`].filter(Boolean);
-    toast(`Merged: ${parts.join(', ') || 'no changes'}. ${IS_MAC ? '⌘' : 'Ctrl'}+Z undoes it.`, false, { label: 'Share back', run: openShare });
+    if (opts.local) toast(`Brought in: ${parts.join(', ') || 'no changes'}. ${IS_MAC ? '⌘' : 'Ctrl'}+Z undoes it.`);
+    else toast(`Merged: ${parts.join(', ') || 'no changes'}. ${IS_MAC ? '⌘' : 'Ctrl'}+Z undoes it.`, false, { label: 'Share back', run: openShare });
+    checkLinked();
   });
 }
 
 /* ---------------- trees dialog ---------------- */
+
+/** "· follows Raman family · own password" for a side copy in the trees list. */
+function followsText(t, trees) {
+  const main = t.branch && trees.find((x) => x.id === t.branch.main && x.uid === t.uid);
+  if (!main) return '';
+  const pw = !t.kid ? '' : t.kid === main.kid ? ' · uses the same password' : ' · own password';
+  return ` · follows ${esc(main.name)}${pw}`;
+}
 
 async function openTrees() {
   const d = $('#trees-dialog');
@@ -774,8 +801,8 @@ async function openTrees() {
             .map(
               (t) => `<li class="${t.id === tree.id ? 'is-current' : ''}" data-id="${esc(t.id)}">
             <button class="tree-open" data-t="open">
-              <b>${esc(t.name)}</b>
-              <span>${plural(t.people, 'person', 'people')} · changed ${ago(t.updated)}${t.id === tree.id ? ' · <em>open now</em>' : ''}</span>
+              <b>${esc(t.name)}${t.kid ? ' <span title="Family files are locked with a password">🔒</span>' : ''}${t.branch?.side ? `<span class="branch-tag">${sideWord(t.branch.side)}</span>` : ''}</b>
+              <span>${plural(t.people, 'person', 'people')} · changed ${ago(t.updated)}${followsText(t, trees)}${t.id === tree.id ? ' · <em>open now</em>' : ''}</span>
             </button>
             <div class="tree-acts">
               <button class="text-btn" data-t="rename">Rename</button>
@@ -1214,34 +1241,296 @@ async function exportBackup() {
   });
 }
 
-function openShare() {
+/* ---------------- the family password ---------------- */
+// Every family file is locked with the family password. The tree that set it (the owner's) can
+// change it; copies opened from a file use it. This computer keeps it, so it's typed only once.
+
+const lockMsg = (x) => {
+  const m = String(x?.message || x || '');
+  if (m.includes('WRONG_PASSWORD')) return 'That isn’t the password. Spaces and capitals count.';
+  if (m.includes('NEED_PASSWORD')) return 'The family password isn’t known on this computer.';
+  return m || 'Something went wrong.';
+};
+
+/** A dialog made for one question; resolves with its return value and removes itself. */
+function htmlDialog(html, { cls = 'small', setup } = {}) {
+  const d = document.createElement('dialog');
+  d.className = `dlg ${cls}`;
+  d.innerHTML = `<form method="dialog">${html}</form>`;
+  document.body.append(d);
+  for (const b of d.querySelectorAll('[data-show]'))
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      const inputs = [...d.querySelectorAll('input[data-pw]')];
+      const hidden = inputs[0]?.type === 'password';
+      inputs.forEach((i) => (i.type = hidden ? 'text' : 'password'));
+      d.querySelectorAll('[data-show]').forEach((x) => (x.textContent = hidden ? 'Hide' : 'Show'));
+    });
+  setup?.(d.querySelector('form'), d);
+  d.returnValue = '';
+  d.showModal();
+  return { d, closed: new Promise((res) => d.addEventListener('close', () => (res(d.returnValue), d.remove()), { once: true })) };
+}
+
+/** A form dialog: `onSubmit(form)` may throw to show a message and keep the dialog open. */
+async function formDialog(html, onSubmit, opts = {}) {
+  let result = null;
+  const { d, closed } = htmlDialog(html, opts);
+  const form = d.querySelector('form');
+  const err = form.querySelector('.form-err');
+  const ok = form.querySelector('button[value="ok"]');
+  form.addEventListener('submit', async (e) => {
+    if (e.submitter?.value !== 'ok') return; // Cancel closes as usual
+    e.preventDefault();
+    if (err) err.hidden = true;
+    const label = ok.textContent;
+    ok.disabled = true;
+    ok.textContent = opts.busy || label;
+    try {
+      result = await onSubmit(form);
+      d.close('ok');
+    } catch (x) {
+      if (err) {
+        err.textContent = lockMsg(x);
+        err.hidden = false;
+      }
+    } finally {
+      ok.disabled = false;
+      ok.textContent = label;
+    }
+  });
+  return (await closed) === 'ok' ? result : null;
+}
+
+const pwField = (label, name, value = '') =>
+  `<div class="pw"><div class="fld"><label for="pw-${name}">${esc(label)}</label><input id="pw-${name}" name="${name}" type="password" data-pw autocomplete="off" spellcheck="false" value="${esc(value)}"></div><button class="text-btn" type="button" data-show>Show</button></div>`;
+
+function pwStrength(pw) {
+  const words = pw.trim().split(/\s+/).filter(Boolean).length;
+  const score = pw.length + (words >= 3 ? 6 : 0) + (/[0-9]/.test(pw) ? 2 : 0) + (/[^a-zA-Z0-9\s]/.test(pw) ? 2 : 0);
+  if (pw.length < 8) return { pct: Math.min(30, pw.length * 4), word: pw ? 'Too short' : '' };
+  if (score < 12) return { pct: 45, word: 'Fair' };
+  if (score < 20) return { pct: 70, word: 'Good' };
+  return { pct: 100, word: 'Strong' };
+}
+
+/** Asks for a new family password (typed twice). `save(pw)` stores it; its result is returned. */
+function choosePassword({ title = 'Family password', intro, save, ok = 'Save password' }) {
+  return formDialog(
+    `<h2>${esc(title)}</h2>
+     <p class="hint">${intro}</p>
+     ${pwField('Password', 'pw')}
+     <div class="pw-strength"><i></i></div><p class="fine pw-word"></p>
+     ${pwField('Type it again', 'again')}
+     <p class="fine pw-note">Send it to relatives separately from the file: by message or in person.</p>
+     <p class="hint warn form-err" hidden></p>
+     <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">${esc(ok)}</button></div>`,
+    async (form) => {
+      const pw = form.pw.value;
+      if (pw.length < 8) throw new Error('Use at least 8 letters or numbers. A few words you can say out loud work well.');
+      if (pw !== form.again.value) throw new Error('The two passwords don’t match.');
+      return (await save(pw)) ?? pw;
+    },
+    {
+      busy: 'Saving…',
+      setup: (form) => {
+        const bar = form.querySelector('.pw-strength i');
+        const word = form.querySelector('.pw-word');
+        const upd = () => {
+          const s = pwStrength(form.pw.value);
+          bar.style.width = `${s.pct}%`;
+          word.textContent = s.word;
+        };
+        form.pw.addEventListener('input', upd);
+        upd();
+        setTimeout(() => form.pw.focus());
+      },
+    },
+  );
+}
+
+/** A copy opened from a file whose password this computer didn't keep: type it once more. */
+function enterTreePassword() {
+  return formDialog(
+    `<h2>Enter the family password</h2>
+     <p class="hint">Family files from “${esc(tree.name)}” are locked with the password you were sent. Type it once to share from this computer.</p>
+     ${pwField('Family password', 'pw')}
+     <label class="check-line"><input type="checkbox" name="remember" checked> Remember on this computer</label>
+     <p class="hint warn form-err" hidden></p>
+     <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">OK</button></div>`,
+    (form) => api.enterFamilyPassword(form.pw.value, form.remember.checked),
+    { busy: 'Checking…', setup: (form) => setTimeout(() => form.pw.focus()) },
+  );
+}
+
+/** Opening a locked family file: the password once, then this computer remembers it. */
+async function unlockFile(path) {
+  const st = await api.fileLock(path);
+  if (!st.locked) return true;
+  if (st.known) {
+    try {
+      await api.unlockFile(path, null, false);
+      return true;
+    } catch (x) {
+      if (!/WRONG_PASSWORD|NEED_PASSWORD/.test(String(x?.message || x))) throw x;
+    }
+  }
+  const done = await formDialog(
+    `<h2>This family file is locked</h2>
+     <p class="hint">Enter the family password that was sent to you, by message or in person.</p>
+     ${pwField('Family password', 'pw')}
+     <label class="check-line"><input type="checkbox" name="remember" checked> Remember on this computer</label>
+     <p class="hint warn form-err" hidden></p>
+     <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Open</button></div>`,
+    async (form) => {
+      await api.unlockFile(path, form.pw.value, form.remember.checked);
+      return true;
+    },
+    { busy: 'Opening…', setup: (form) => setTimeout(() => form.pw.focus()) },
+  );
+  return !!done;
+}
+
+/** Before sharing: a password is set and known here (asking for one if not). */
+async function ensureShareLock() {
+  const lock = await api.treeLock();
+  if (lock.set && lock.known) return true;
+  if (lock.set) return !!(await enterTreePassword());
+  return !!(await choosePassword({
+    title: 'Choose a family password',
+    intro: 'Family files are always locked. Everyone you send one to needs this password once. Pick something you can say out loud: four or more words work well.',
+    save: (pw) => api.setFamilyPassword(pw),
+    ok: 'Save and continue',
+  }));
+}
+
+/** Menu: see, set or change the family password. */
+async function openFamilyPassword() {
+  if (!tree.id) return;
+  const lock = await api.treeLock();
+  const setNew = (title, intro) =>
+    choosePassword({ title, intro, save: (pw) => api.setFamilyPassword(pw) }).then((r) => r && toast('Family password saved. Send it to relatives separately from the file.'));
+  if (!lock.set)
+    return setNew(
+      'Family password',
+      'Family files you share from this tree are locked with it. Everyone you send one to needs it once. Pick something you can say out loud: four or more words work well.',
+    );
+  const pw = lock.known ? await api.showFamilyPassword().catch(() => null) : null;
+  const when = lock.changed ? ` Last changed ${new Date(lock.changed).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.` : '';
+  const { d, closed } = htmlDialog(`
+    <h2>Family password</h2>
+    ${pw ? `<div class="reveal"><span>${esc(pw)}</span><button class="text-btn" type="button" data-copy>Copy</button></div>` : '<p class="hint">This computer doesn’t remember it.</p>'}
+    <p class="hint">${
+      lock.owner
+        ? `Used for every family file from “${esc(tree.name)}”.${when}`
+        : `Set by whoever first shared “${esc(tree.name)}” with you. Only they can change it.`
+    }</p>
+    <div class="actions spread">
+      ${lock.owner ? '<button class="btn" value="change">Change password…</button>' : !pw ? '<button class="btn" value="enter">Enter it…</button>' : '<span></span>'}
+      <button class="btn primary" value="done">Done</button>
+    </div>`);
+  d.querySelector('[data-copy]')?.addEventListener('click', async (e) => {
+    try {
+      const cm = window.__TAURI__?.clipboardManager;
+      await (cm ? cm.writeText(pw) : navigator.clipboard.writeText(pw));
+      e.target.textContent = 'Copied';
+    } catch {
+      e.target.textContent = 'Couldn’t copy';
+    }
+  });
+  const act = await closed;
+  if (act === 'change')
+    await safely(() =>
+      setNew(
+        'Change the family password',
+        'Relatives are asked for the new one the next time they open a file from you. Files you sent before still open with the old one.',
+      ),
+    );
+  if (act === 'enter') await safely(enterTreePassword);
+}
+
+/* ---------------- sharing ---------------- */
+
+const sideWord = (w) => (w === 'dad' ? 'Dad’s side' : 'Mum’s side');
+/** "Your dad’s side", "Arun’s mum’s side". */
+const sideLabel = (base, w) => `${base === selfId() ? 'Your' : `${shortName(P(base))}’s`} ${w === 'dad' ? 'dad’s' : 'mum’s'} side`;
+
+/** The sides that can be shared or copied: of whoever the side filter is on (you by default). */
+function sideChoices() {
+  const base = sideBase();
+  if (!base || !P(base)) return [];
+  return ['dad', 'mum']
+    .map((w) => ({ w, base, ...familySide(base, w) }))
+    .filter((x) => x.parent);
+}
+
+async function openShare() {
   const d = $('#share-dialog');
   const items = Object.values(S.media);
   const nPhotos = items.filter((x) => x.kind === 'photo').length;
   const nAudio = items.filter((x) => x.kind === 'audio').length;
   const what = [nPhotos && plural(nPhotos, 'photo'), nAudio && plural(nAudio, 'recording')].filter(Boolean).join(' and ');
+  const lock = await api.treeLock().catch(() => ({ set: false }));
+  const sides = sideChoices();
+  const total = Object.keys(S.people).length;
+  let part = ui.side && sides.some((x) => x.w === ui.side) ? ui.side : 'all';
+  const chosen = () => sides.find((x) => x.w === part);
   d.innerHTML = `
     <form method="dialog">
       <h2 id="share-title">Share with family</h2>
       <p class="hint">Makes a family file you can send by email, WhatsApp or a USB stick. Relatives open it with Vamsam.</p>
+      ${
+        sides.length
+          ? `<p class="seg-lbl">Which part</p>
+             <div class="gender-pick share-part">
+               <label><input type="radio" name="part" value="all"> Whole tree</label>
+               ${sides.map((x) => `<label><input type="radio" name="part" value="${x.w}"> ${sideWord(x.w)}</label>`).join('')}
+             </div>
+             <p class="hint part-count"></p>`
+          : ''
+      }
       <div class="share-cols">
         <div><h4>Included</h4><ul><li>Names, dates and places</li><li>Family links</li><li>Contact info</li><li>Each person’s profile photo</li><li>Your name, so they know who sent it</li></ul></div>
-        <div><h4>Left out</h4><ul><li>Your private notes</li><li>What <em>you</em> call people</li><li>Your settings on this computer</li><li>Undo and version history</li><li>Photo albums and recordings</li></ul></div>
+        <div><h4>Left out</h4><ul class="left-out"></ul></div>
       </div>
       ${
         items.length
           ? `<div class="share-media">
-              <div><b>Photos &amp; recordings</b><span>${esc(what)} · about ${esc(formatBytes(totalMediaBytes()))}. Too big for WhatsApp? Use Google Drive, email links or a USB stick.</span></div>
+              <div><b>Photos &amp; recordings</b><span class="media-size"></span></div>
               <button class="btn" value="media">Share with photos &amp; recordings…</button>
             </div>`
           : ''
       }
+      <div class="lock-row">
+        <div><b>🔒 ${lock.set ? 'Locked with the family password' : 'Locked with a family password'}</b><span>${
+          lock.set ? 'Send the password separately, by message or in person, not with the file.' : 'You’ll choose the password next. Send it separately from the file, by message or in person.'
+        }</span></div>
+        ${lock.set ? '<button class="btn small" type="button" data-act="pw">Show password</button>' : ''}
+      </div>
       <p class="fine">When they send their copy back, open it in Vamsam and you can review their changes before anything is merged. It works even if you have different versions of Vamsam.</p>
       <div class="actions">
         <button class="btn" value="cancel">Cancel</button>
         <button class="btn primary" value="ok">Save family file…</button>
       </div>
     </form>`;
+  const sync = () => {
+    const x = chosen();
+    const r = d.querySelector(`input[name=part][value="${part}"]`);
+    if (r) r.checked = true;
+    const cnt = d.querySelector('.part-count');
+    if (cnt) cnt.textContent = x ? `${sideLabel(x.base, x.w)} · ${x.people.size} of ${plural(total, 'person', 'people')}` : `Everyone · ${plural(total, 'person', 'people')}`;
+    const other = x && sides.length > 1 ? `<li>${sideWord(x.w === 'dad' ? 'mum' : 'dad')}</li>` : x ? '<li>Everyone not on this side</li>' : '';
+    d.querySelector('.left-out').innerHTML = `${other}<li>Your private notes</li><li>What <em>you</em> call people</li><li>Your settings on this computer</li><li>Undo and version history</li><li>Photo albums and recordings</li>`;
+    const ms = d.querySelector('.media-size');
+    if (ms) ms.textContent = `${what} · about ${formatBytes(totalMediaBytes())}. Too big for WhatsApp? Use Google Drive, email links or a USB stick.`;
+  };
+  d.onchange = (e) => {
+    if (e.target.name === 'part') (part = e.target.value), sync();
+  };
+  d.onclick = (e) => {
+    if (e.target.closest('[data-act="pw"]')) safely(openFamilyPassword);
+  };
+  sync();
   d.returnValue = '';
   d.showModal();
   d.addEventListener(
@@ -1249,14 +1538,126 @@ function openShare() {
     async () => {
       if (d.returnValue !== 'ok' && d.returnValue !== 'media') return;
       const media = d.returnValue === 'media';
+      const x = chosen();
       await safely(async () => {
+        if (!(await ensureShareLock())) return;
         await flush();
-        const path = await api.exportTree(true, `${tree.name} - ${media ? 'with photos' : 'for family'}`, stamp(), media);
-        if (path) toast(media ? 'Family file with photos & recordings saved.' : 'Family file saved. Send it to anyone with Vamsam.');
+        const name = `${tree.name}${x ? ` - ${sideWord(x.w)}` : ''} - ${media ? 'with photos' : 'for family'}`;
+        const path = await api.exportTree(true, name, stamp(), media, x ? x.people : null);
+        if (path) toast(media ? 'Family file with photos & recordings saved, locked with the family password.' : 'Family file saved, locked with the family password. Send the password separately.');
       });
     },
     { once: true },
   );
+}
+
+/* ---------------- side copies ---------------- */
+
+/** Menu, with the side filter on: a new tree with just that side, linked to this one. */
+async function openBranch() {
+  const x = sideChoices().find((c) => c.w === ui.side);
+  if (!x) return toast('Turn on Dad’s side or Mum’s side first.');
+  const label = sideLabel(x.base, x.w);
+  const lock = await api.treeLock().catch(() => ({ set: false }));
+  const res = await formDialog(
+    `<h2>Copy ${sideWord(x.w)}</h2>
+     <div class="who-box"><b>${esc(label)}</b><span>${plural(x.people.size, 'person', 'people')}, from “${esc(tree.name)}”</span></div>
+     <div class="fld"><label for="branch-name">Name of the new tree</label><input id="branch-name" name="name" value="${esc(`${tree.name} (${sideWord(x.w)})`)}"></div>
+     <ul class="branch-notes">
+       <li>Changes made in either tree can be brought across, and you review each one first.</li>
+       <li>When you open the copy, it tells you if “${esc(tree.name)}” has new changes for this side.</li>
+       <li>The other side isn’t copied, and bringing the copy’s changes back never removes anyone from it.</li>
+     </ul>
+     <label class="check-line"><input type="checkbox" name="own" checked> Give this copy its own family password</label>
+     <p class="fine">${lock.set ? 'Without one, it uses the same password as “' + esc(tree.name) + '”.' : 'Without one, you’ll be asked for a password the first time you share it.'}</p>
+     <p class="hint warn form-err" hidden></p>
+     <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Make the copy</button></div>`,
+    async (form) => {
+      const name = form.name.value.trim();
+      if (!name) throw new Error('Give the new tree a name.');
+      return { name, own: form.own.checked };
+    },
+    { cls: '' },
+  );
+  if (!res) return;
+  let password = null;
+  if (res.own) {
+    password = await choosePassword({
+      title: `Password for ${sideWord(x.w)}`,
+      intro: 'Only people you give this password to can open family files from this copy. Use a different one from the main tree’s, so each side opens only its own files.',
+      save: async (pw) => pw,
+      ok: 'Make the copy',
+    });
+    if (!password) return;
+  }
+  await safely(async () => {
+    await flush();
+    const branch = { main: tree.id, of: x.base, side: x.w, label };
+    const nid = await api.branchTree(res.name, x.people, branch, password);
+    if (L.selfByTree[tree.id]) {
+      L.selfByTree[nid] = L.selfByTree[tree.id];
+      setSetting('selfByTree', L.selfByTree);
+    }
+    await show(nid, { ask: false });
+    toast(`Made “${res.name}” · ${plural(x.people.size, 'person', 'people')}`);
+  });
+}
+
+/**
+ * Side copies and the tree they came from, both on this computer: when one has changes the other
+ * hasn't taken, a bar offers to review them (the usual merge review). A copy is offered only the
+ * people on its side, including anyone added there since.
+ */
+const linkBarSkip = new Set();
+let linkCheck = 0;
+async function checkLinked() {
+  const bar = $('#link-bar');
+  const run = ++linkCheck;
+  bar.hidden = true;
+  if (!tree.id) return;
+  const at = tree.id;
+  const trees = await api.listTrees();
+  const me = trees.find((t) => t.id === at);
+  if (!me) return;
+  const main = me.branch && trees.find((t) => t.id === me.branch.main && t.uid === me.uid);
+  const cands = [];
+  if (main) cands.push({ other: main, toBranch: true });
+  for (const t of trees) if (t.id !== at && t.branch?.main === at && t.uid === me.uid) cands.push({ other: t, toBranch: false });
+  for (const c of cands) {
+    const key = `${at}>${c.other.id}`;
+    if (linkBarSkip.has(key)) continue;
+    let rows = await api.readTree(c.other.id);
+    if (c.toBranch) {
+      const b = me.branch;
+      if (!rows.people[b.of]) continue;
+      rows = filterRows(rows, withRows(rows, () => familySide(b.of, b.side).people));
+    }
+    if (run !== linkCheck || tree.id !== at) return; // another tree was opened meanwhile
+    await flush();
+    const plan = planMerge(rows);
+    let n = 0;
+    for (const it of plan.items) n += it.kind === 'change' ? (it.fields.some((f) => f.pick === 'theirs') ? 1 : 0) : it.on ? 1 : 0;
+    if (!n) continue;
+    const side = c.toBranch ? sideWord(me.branch.side) : '';
+    bar.innerHTML = `<span>${
+      c.toBranch ? `“${esc(c.other.name)}” has ${plural(n, 'update')} for ${side}.` : `Your copy “${esc(c.other.name)}” has ${plural(n, 'change')} to bring in.`
+    }</span><button class="toast-btn" data-act="review">Review</button><button class="link-x" data-act="later" aria-label="Not now" title="Not now">✕</button>`;
+    bar.hidden = false;
+    bar.onclick = async (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (!act) return;
+      bar.hidden = true;
+      if (act === 'later') return linkBarSkip.add(key);
+      await safely(async () =>
+        reviewMerge(rows, await api.treePath(c.other.id), {
+          local: key,
+          title: c.toBranch ? `Updates from “${c.other.name}”` : `Changes from “${c.other.name}”`,
+          theirs: c.toBranch ? 'In the main tree' : 'In the copy',
+        }),
+      );
+    };
+    return;
+  }
 }
 
 /* ---------------- window ---------------- */
@@ -1572,6 +1973,11 @@ const closeMenu = () => {
 };
 menuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
+  // "Make a copy of Dad's side…" only while a side is shown
+  const b = $('#menu-branch');
+  const x = ui.side && sideChoices().find((c) => c.w === ui.side);
+  b.hidden = !x;
+  if (x) b.innerHTML = `Make a copy of ${sideWord(x.w)}…<small>${esc(sideLabel(x.base, x.w))} · ${plural(x.people.size, 'person', 'people')}</small>`;
   menu.hidden = !menu.hidden;
   menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
 });
@@ -1593,6 +1999,8 @@ menu.addEventListener('click', async (e) => {
   if (act === 'trees') openTrees();
   if (act === 'export') exportBackup();
   if (act === 'share') openShare();
+  if (act === 'branch') openBranch();
+  if (act === 'password') safely(openFamilyPassword);
   if (act === 'import') pickAndImport();
   if (act === 'merge') pickAndMerge();
   if (act === 'versions') openVersions();

@@ -1,6 +1,6 @@
 [package]
 name = "vamsam"
-version = "0.8.7"
+version = "0.9.0"
 license = "MIT"
 description = "A local-first family tree"
 edition = "2021"
@@ -18,9 +18,26 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 tauri-plugin-dialog = "2"
+# family files: password -> key (Argon2id), then XChaCha20-Poly1305
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-window-state = "2"
+# the family password is kept in the computer's own safe store (Credential Manager / Keychain)
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
+
+# Argon2 is unbearably slow unoptimised; keep it fast in debug builds too
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3

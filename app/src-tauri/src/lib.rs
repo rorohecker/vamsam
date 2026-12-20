@@ -1,5 +1,6 @@
 //! Tauri commands for the family tree. Storage logic lives in `store.rs`.
 
+mod crypt;
 mod store;
 
 use rusqlite::{params, Connection};
@@ -8,7 +9,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use store::{now_ms, open_db, Res, Store, TreeInfo, VersionInfo, MAX_MEDIA_BYTES, TABLES};
+use serde::Serialize;
+use std::path::Path;
+use store::{new_id, now_ms, open_db, read_meta, write_meta, Res, Store, TreeInfo, VersionInfo, MAX_MEDIA_BYTES, TABLES};
 use tauri::{Manager, State};
 
 struct Current {
@@ -19,6 +22,12 @@ struct Current {
 struct App {
     store: Store,
     cur: Mutex<Option<Current>>,
+    /// Family passwords known this session, by key id (also kept in the computer's safe store when remembered).
+    keys: Mutex<HashMap<String, String>>,
+    /// Locked family files opened this session: the file's path -> (its unlocked copy, key id).
+    unlocked: Mutex<HashMap<String, (PathBuf, String)>>,
+    /// Use the computer's password store (off in tests, which stand in for several computers).
+    vault: bool,
 }
 
 #[derive(Deserialize)]
@@ -143,11 +152,290 @@ fn save_changes(app: State<App>, changes: Vec<Change>) -> Res<()> {
     tx.commit().map_err(e)
 }
 
+/* ---------- the family password ---------- */
+
+const VAULT: &str = "Vamsam family password";
+const NEED_PASSWORD: &str = "NEED_PASSWORD";
+const MIN_PASSWORD: usize = 8;
+
+#[cfg(desktop)]
+fn vault_get(kid: &str) -> Option<String> {
+    keyring::Entry::new(VAULT, kid).ok()?.get_password().ok()
+}
+#[cfg(desktop)]
+fn vault_set(kid: &str, password: &str) -> Res<()> {
+    keyring::Entry::new(VAULT, kid).and_then(|en| en.set_password(password)).map_err(e)
+}
+#[cfg(not(desktop))]
+fn vault_get(_kid: &str) -> Option<String> {
+    None
+}
+#[cfg(not(desktop))]
+fn vault_set(_kid: &str, _password: &str) -> Res<()> {
+    Ok(())
+}
+
+impl App {
+    fn password_for(&self, kid: &str) -> Option<String> {
+        if let Some(pw) = self.keys.lock().ok()?.get(kid) {
+            return Some(pw.clone());
+        }
+        let pw = if self.vault { vault_get(kid)? } else { return None };
+        self.keys.lock().ok()?.insert(kid.into(), pw.clone());
+        Some(pw)
+    }
+    /// Keeps a password for this session, and on this computer when `remember`.
+    fn keep_password(&self, kid: &str, password: &str, remember: bool) -> Res<()> {
+        self.keys.lock().map_err(e)?.insert(kid.into(), password.into());
+        if remember && self.vault {
+            vault_set(kid, password)?;
+        }
+        Ok(())
+    }
+    fn unlock_dir(&self) -> PathBuf {
+        self.store.root.join("unlocked")
+    }
+    /// The readable copy of a family file: the file itself, or its unlocked copy.
+    fn resolve(&self, path: &str) -> Res<PathBuf> {
+        if let Some((p, _)) = self.unlocked.lock().map_err(e)?.get(path) {
+            return Ok(p.clone());
+        }
+        if crypt::header_of(Path::new(path))?.is_some() {
+            return Err("LOCKED".into());
+        }
+        Ok(PathBuf::from(path))
+    }
+}
+
+#[derive(Serialize, Debug)]
+struct LockState {
+    /// a family password is set for this tree
+    set: bool,
+    /// this tree chose it, so it may change it
+    owner: bool,
+    /// the password is known on this computer (can lock files without asking)
+    known: bool,
+    changed: Option<i64>,
+}
+
+fn lock_state(app: &App, conn: &Connection) -> LockState {
+    let lock = read_meta(conn, "lock");
+    let kid = lock.as_ref().and_then(|l| l.get("kid")?.as_str().map(String::from));
+    LockState {
+        set: kid.is_some(),
+        owner: lock.as_ref().and_then(|l| l.get("owner")?.as_bool()).unwrap_or(false),
+        known: kid.as_deref().map(|k| app.password_for(k).is_some()).unwrap_or(false),
+        changed: lock.as_ref().and_then(|l| l.get("changed")?.as_i64()),
+    }
+}
+
+/// Sets (or changes) the family password, as the tree that owns it. A new key id each time,
+/// so relatives who remembered the old one are asked once for the new one.
+fn set_lock(app: &App, conn: &Connection, password: &str) -> Res<()> {
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(format!("Use at least {MIN_PASSWORD} letters or numbers."));
+    }
+    let kid = new_id();
+    let check = crypt::make_check(&kid, password)?;
+    // kept on this computer before the tree depends on it, so the owner can always look it up
+    app.keep_password(&kid, password, true)
+        .map_err(|x| format!("Couldn’t keep the password safe on this computer ({x})."))?;
+    write_meta(conn, "lock", &serde_json::json!({ "kid": kid, "owner": true, "check": check, "changed": now_ms() }))
+}
+
+fn tree_lock_in(app: &App) -> Res<LockState> {
+    with_cur!(app, c => Ok(lock_state(&app, &c.conn)))
+}
+
+fn set_family_password_in(app: &App, password: String) -> Res<LockState> {
+    with_cur!(app, c => {
+        let now = lock_state(&app, &c.conn);
+        if now.set && !now.owner {
+            return Err("Only the person who set this family password can change it.".into());
+        }
+        set_lock(&app, &c.conn, &password)?;
+        Ok(lock_state(&app, &c.conn))
+    })
+}
+
+fn show_family_password_in(app: &App) -> Res<String> {
+    with_cur!(app, c => {
+        let kid = read_meta(&c.conn, "lock").and_then(|l| l.get("kid")?.as_str().map(String::from)).ok_or(NEED_PASSWORD)?;
+        app.password_for(&kid).ok_or_else(|| NEED_PASSWORD.to_string())
+    })
+}
+
+/// A copy opened from a file whose password wasn't remembered: type it again to share.
+fn enter_family_password_in(app: &App, password: String, remember: bool) -> Res<LockState> {
+    with_cur!(app, c => {
+        let lock = read_meta(&c.conn, "lock").ok_or(NEED_PASSWORD)?;
+        let kid = lock.get("kid").and_then(|x| x.as_str()).ok_or(NEED_PASSWORD)?;
+        let check = lock.get("check").and_then(|x| x.as_str()).unwrap_or("");
+        if !crypt::check_password(kid, check, &password) {
+            return Err(crypt::WRONG_PASSWORD.into());
+        }
+        app.keep_password(kid, &password, remember)?;
+        Ok(lock_state(&app, &c.conn))
+    })
+}
+
+#[derive(Serialize, Debug)]
+struct FileLock {
+    locked: bool,
+    /// the password is known here (or the file is already unlocked)
+    known: bool,
+}
+
+fn file_lock_in(app: &App, path: String) -> Res<FileLock> {
+    if app.unlocked.lock().map_err(e)?.contains_key(&path) {
+        return Ok(FileLock { locked: true, known: true });
+    }
+    Ok(match crypt::header_of(Path::new(&path))? {
+        None => FileLock { locked: false, known: true },
+        Some(h) => FileLock { locked: true, known: app.password_for(&h.kid).is_some() },
+    })
+}
+
+/// Unlocks a family file for this session (into the app's own folder) with the password given,
+/// or the one already known for it. Fails with WRONG_PASSWORD or NEED_PASSWORD.
+fn unlock_file_in(app: &App, path: String, password: Option<String>, remember: bool) -> Res<()> {
+    let header = crypt::header_of(Path::new(&path))?.ok_or("That file isn’t locked.")?;
+    let given = password.is_some();
+    let pw = match password {
+        Some(p) => p,
+        None => app.password_for(&header.kid).ok_or(NEED_PASSWORD)?,
+    };
+    let dir = app.unlock_dir();
+    fs::create_dir_all(&dir).map_err(e)?;
+    let dest = dir.join(format!("{}.db", new_id()));
+    crypt::decrypt_file(Path::new(&path), &dest, &pw)?;
+    app.keep_password(&header.kid, &pw, given && remember)?;
+    // opened again (perhaps a newer file saved over it): the earlier unlocked copy goes
+    if let Some((old, _)) = app.unlocked.lock().map_err(e)?.insert(path, (dest, header.kid)) {
+        let _ = fs::remove_file(old);
+    }
+    Ok(())
+}
+
+/// After merging a file locked with a newer family password, the tree's copies use that one.
+fn adopt_file_lock_in(app: &App, path: String) -> Res<()> {
+    let Some((_, kid)) = app.unlocked.lock().map_err(e)?.get(&path).cloned() else { return Ok(()) };
+    let Some(pw) = app.password_for(&kid) else { return Ok(()) };
+    with_cur!(app, c => {
+        let lock = read_meta(&c.conn, "lock");
+        let owner = lock.as_ref().and_then(|l| l.get("owner")?.as_bool()).unwrap_or(false);
+        let same = lock.as_ref().and_then(|l| l.get("kid")?.as_str()) == Some(kid.as_str());
+        if owner || same {
+            return Ok(());
+        }
+        let check = crypt::make_check(&kid, &pw)?;
+        write_meta(&c.conn, "lock", &serde_json::json!({ "kid": kid, "owner": false, "check": check }))
+    })
+}
+
 /* ---------- files ---------- */
 
+/// Backups (`share` false) are plain copies for this computer. Family files are always locked
+/// with the family password; `only` keeps just those people (one side of the family).
+fn export_tree_in(app: &App, path: String, share: bool, stamp: Option<String>, media: Option<bool>, only: Option<Vec<String>>) -> Res<()> {
+    let media = media.unwrap_or(false);
+    with_cur!(app, c => {
+        if !share {
+            return Store::export_with(&c.conn, &PathBuf::from(path), false, media, stamp.as_deref());
+        }
+        let kid = read_meta(&c.conn, "lock").and_then(|l| l.get("kid")?.as_str().map(String::from)).ok_or(NEED_PASSWORD)?;
+        let pw = app.password_for(&kid).ok_or(NEED_PASSWORD)?;
+        let dir = app.unlock_dir();
+        fs::create_dir_all(&dir).map_err(e)?;
+        let plain = dir.join(format!("{}.db", new_id()));
+        let done = Store::export_part(&c.conn, &plain, true, media, stamp.as_deref(), only.as_deref())
+            .and_then(|_| crypt::encrypt_file(&plain, Path::new(&path), &kid, &pw));
+        let _ = fs::remove_file(&plain);
+        done
+    })
+}
+
+/* ---------- side copies ---------- */
+
+/// A copy of one side of the open tree (`ids`: who is on it). `password`: its own family password;
+/// without one it keeps the tree's.
+fn branch_tree_in(app: &App, name: String, ids: Vec<String>, branch: serde_json::Value, password: Option<String>) -> Res<String> {
+    let id = with_cur!(app, c => app.store.branch_tree(&c.conn, name.trim(), &ids, &branch))?;
+    if let Some(pw) = password {
+        let conn = open_db(&app.store.tree_db(&id)).map_err(e)?;
+        if let Err(err) = set_lock(&app, &conn, &pw) {
+            drop(conn);
+            let _ = app.store.trash_tree(&id);
+            return Err(err);
+        }
+    }
+    Ok(id)
+}
+
+/// Every row of another tree on this computer (to offer its changes to a side copy, or back).
 #[tauri::command]
-fn export_tree(app: State<App>, path: String, share: bool, stamp: Option<String>, media: Option<bool>) -> Res<()> {
-    with_cur!(app, c => Store::export_with(&c.conn, &PathBuf::from(path), share, media.unwrap_or(false), stamp.as_deref()))
+fn read_tree(app: State<App>, id: String) -> Res<HashMap<String, Vec<(String, String)>>> {
+    app.store.info(&id)?;
+    Store::read_file(&app.store.tree_db(&id))
+}
+
+/// Where another tree is kept, so the merge review can show and copy its photos.
+#[tauri::command]
+fn tree_path(app: State<App>, id: String) -> Res<String> {
+    app.store.info(&id)?;
+    Ok(app.store.tree_db(&id).to_string_lossy().to_string())
+}
+
+/* ---------- commands (thin wrappers, so tests can call the same code) ---------- */
+
+#[tauri::command]
+fn tree_lock(app: State<App>) -> Res<LockState> {
+    tree_lock_in(&app)
+}
+
+#[tauri::command]
+fn set_family_password(app: State<App>, password: String) -> Res<LockState> {
+    set_family_password_in(&app, password)
+}
+
+#[tauri::command]
+fn show_family_password(app: State<App>) -> Res<String> {
+    show_family_password_in(&app)
+}
+
+#[tauri::command]
+fn enter_family_password(app: State<App>, password: String, remember: bool) -> Res<LockState> {
+    enter_family_password_in(&app, password, remember)
+}
+
+#[tauri::command]
+fn file_lock(app: State<App>, path: String) -> Res<FileLock> {
+    file_lock_in(&app, path)
+}
+
+#[tauri::command]
+fn unlock_file(app: State<App>, path: String, password: Option<String>, remember: bool) -> Res<()> {
+    unlock_file_in(&app, path, password, remember)
+}
+
+#[tauri::command]
+fn adopt_file_lock(app: State<App>, path: String) -> Res<()> {
+    adopt_file_lock_in(&app, path)
+}
+
+#[tauri::command]
+fn export_tree(app: State<App>, path: String, share: bool, stamp: Option<String>, media: Option<bool>, only: Option<Vec<String>>) -> Res<()> {
+    export_tree_in(&app, path, share, stamp, media, only)
+}
+
+#[tauri::command]
+fn branch_tree(app: State<App>, name: String, ids: Vec<String>, branch: serde_json::Value, password: Option<String>) -> Res<String> {
+    branch_tree_in(&app, name, ids, branch, password)
+}
+
+#[tauri::command]
+fn import_tree(app: State<App>, path: String) -> Res<String> {
+    import_tree_in(&app, path)
 }
 
 /* ---------- photos & recordings ---------- */
@@ -184,25 +472,37 @@ fn get_media(app: State<App>, id: String) -> Res<tauri::ipc::Response> {
 
 /// One photo or recording inside a family file (merge previews).
 #[tauri::command]
-fn get_file_media(path: String, id: String) -> Res<tauri::ipc::Response> {
-    Store::read_file_media(&PathBuf::from(path), &id).map(|(_, d)| tauri::ipc::Response::new(d))
+fn get_file_media(app: State<App>, path: String, id: String) -> Res<tauri::ipc::Response> {
+    Store::read_file_media(&app.resolve(&path)?, &id).map(|(_, d)| tauri::ipc::Response::new(d))
 }
 
 /// Brings chosen photos/recordings from a family file into the open tree.
 #[tauri::command]
 fn copy_media(app: State<App>, path: String, ids: Vec<String>) -> Res<usize> {
-    with_cur!(app, c => Store::copy_media_from(&c.conn, &PathBuf::from(path), &ids))
+    let src = app.resolve(&path)?;
+    with_cur!(app, c => Store::copy_media_from(&c.conn, &src, &ids))
 }
 
 /// All rows of a family file, for the merge review. Nothing is imported.
 #[tauri::command]
-fn read_family_file(path: String) -> Res<HashMap<String, Vec<(String, String)>>> {
-    Store::read_file(&PathBuf::from(path))
+fn read_family_file(app: State<App>, path: String) -> Res<HashMap<String, Vec<(String, String)>>> {
+    Store::read_file(&app.resolve(&path)?)
 }
 
-#[tauri::command]
-fn import_tree(app: State<App>, path: String) -> Res<String> {
-    app.store.import(&PathBuf::from(path))
+/// Opens a family file as a new tree. A locked file's tree keeps its family password, as a copy
+/// (it can lock files to send back, but not change the password).
+fn import_tree_in(app: &App, path: String) -> Res<String> {
+    let id = app.store.import(&app.resolve(&path)?)?;
+    let conn = open_db(&app.store.tree_db(&id)).map_err(e)?;
+    conn.execute("DELETE FROM meta WHERE id IN ('branch', 'lock')", []).map_err(e)?;
+    let kid = app.unlocked.lock().map_err(e)?.get(&path).map(|(_, k)| k.clone());
+    if let Some(kid) = kid {
+        if let Some(pw) = app.password_for(&kid) {
+            let check = crypt::make_check(&kid, &pw)?;
+            write_meta(&conn, "lock", &serde_json::json!({ "kid": kid, "owner": false, "check": check }))?;
+        }
+    }
+    Ok(id)
 }
 
 /// A `.vamsam` file the app was opened with (double-clicked in Explorer/Finder).
@@ -340,7 +640,9 @@ pub fn run() {
             }
             let root = app.path().app_data_dir()?;
             let store = Store::new(root)?;
-            app.manage(App { store, cur: Mutex::new(None) });
+            // unlocked copies of family files last one session only
+            let _ = fs::remove_dir_all(store.root.join("unlocked"));
+            app.manage(App { store, cur: Mutex::new(None), keys: Mutex::new(HashMap::new()), unlocked: Mutex::new(HashMap::new()), vault: true });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -364,8 +666,175 @@ pub fn run() {
             save_version,
             restore_version,
             get_local,
-            set_local
+            set_local,
+            tree_lock,
+            set_family_password,
+            show_family_password,
+            enter_family_password,
+            file_lock,
+            unlock_file,
+            adopt_file_lock,
+            branch_tree,
+            read_tree,
+            tree_path
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Vamsam");
+        .build(tauri::generate_context!())
+        .expect("error while starting Vamsam")
+        .run(|handle, event| {
+            // unlocked copies of family files don't outlive the session
+            if let tauri::RunEvent::Exit = event {
+                if let Some(app) = handle.try_state::<App>() {
+                    let _ = fs::remove_dir_all(app.unlock_dir());
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes to the computer's real password store, so it only runs when asked: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn the_family_password_is_kept_by_the_computer() {
+        let kid = format!("vamsam-test-{}", new_id());
+        vault_set(&kid, "mango tree on the terrace").unwrap();
+        assert_eq!(vault_get(&kid).as_deref(), Some("mango tree on the terrace"));
+        keyring::Entry::new(VAULT, &kid).unwrap().delete_credential().unwrap();
+        assert_eq!(vault_get(&kid), None);
+    }
+
+    /// One computer: its own data folder, and passwords kept only in memory.
+    fn computer(name: &str) -> App {
+        let root = std::env::temp_dir().join("vamsam-tests").join(format!("{name}-{}", new_id()));
+        App { store: Store::new(root).unwrap(), cur: Mutex::new(None), keys: Mutex::new(HashMap::new()), unlocked: Mutex::new(HashMap::new()), vault: false }
+    }
+    fn restart(app: App) -> App {
+        App { store: Store::new(app.store.root.clone()).unwrap(), cur: Mutex::new(None), keys: Mutex::new(HashMap::new()), unlocked: Mutex::new(HashMap::new()), vault: false }
+    }
+    fn open(app: &App, id: &str) {
+        *app.cur.lock().unwrap() = Some(Current { id: id.into(), conn: open_db(&app.store.tree_db(id)).unwrap() });
+    }
+    fn put(app: &App, table: &str, id: &str, data: &str) {
+        let guard = app.cur.lock().unwrap();
+        guard.as_ref().unwrap().conn.execute(
+            &format!("INSERT INTO {table} (id, data, updated_at) VALUES (?1, ?2, 1) ON CONFLICT(id) DO UPDATE SET data = excluded.data"),
+            params![id, data],
+        ).unwrap();
+    }
+    fn file(app: &App, name: &str) -> String {
+        app.store.root.join(name).to_string_lossy().to_string()
+    }
+    fn people(app: &App, path: &str) -> Vec<String> {
+        let mut v: Vec<String> = Store::read_file(&app.resolve(path).unwrap()).unwrap()["people"].iter().map(|r| r.1.clone()).collect();
+        v.sort();
+        v
+    }
+
+    /// Makes a locked family file for trying the app by hand:
+    /// `VAMSAM_SAMPLE=<path> cargo test locked_sample -- --ignored` (password: mango tree on the terrace).
+    #[test]
+    #[ignore]
+    fn locked_sample() {
+        let out = std::env::var("VAMSAM_SAMPLE").expect("set VAMSAM_SAMPLE to the file to write");
+        let owner = computer("sample");
+        let id = owner.store.create_tree("Sample locked family").unwrap();
+        open(&owner, &id);
+        for (p, name) in [("dad", "Krishnan"), ("mum", "Lakshmi"), ("me", "Arun")] {
+            put(&owner, "people", p, &format!(r#"{{"id":"{p}","given":"{name}","family":"Raman"}}"#));
+        }
+        put(&owner, "unions", "u1", r#"{"id":"u1","partners":["dad","mum"]}"#);
+        put(&owner, "links", "l1", r#"{"id":"l1","child":"me","union":"u1"}"#);
+        set_family_password_in(&owner, "mango tree on the terrace".into()).unwrap();
+        export_tree_in(&owner, out, true, None, None, None).unwrap();
+    }
+
+    #[test]
+    fn family_files_travel_locked_between_computers() {
+        let owner = computer("owner");
+        let id = owner.store.create_tree("Raman family").unwrap();
+        open(&owner, &id);
+        for (p, name) in [("dad", "Krishnan"), ("mum", "Lakshmi"), ("me", "Arun")] {
+            put(&owner, "people", p, &format!(r#"{{"id":"{p}","given":"{name}"}}"#));
+        }
+        put(&owner, "unions", "u1", r#"{"id":"u1","partners":["dad","mum"]}"#);
+        put(&owner, "links", "l1", r#"{"id":"l1","child":"me","union":"u1"}"#);
+
+        // no password yet: sharing asks for one first; backups stay plain
+        let f = file(&owner, "family.vamsam");
+        assert_eq!(export_tree_in(&owner, f.clone(), true, None, None, None).unwrap_err(), NEED_PASSWORD);
+        let backup = file(&owner, "backup.vamsam");
+        export_tree_in(&owner, backup.clone(), false, None, None, None).unwrap();
+        assert!(!file_lock_in(&owner, backup).unwrap().locked);
+        assert!(set_family_password_in(&owner, "short".into()).is_err());
+        let st = set_family_password_in(&owner, "mango tree on the terrace".into()).unwrap();
+        assert!(st.set && st.owner && st.known);
+        export_tree_in(&owner, f.clone(), true, None, None, None).unwrap();
+        let raw = fs::read(&f).unwrap();
+        assert!(raw.starts_with(crypt::MAGIC));
+        assert!(!raw.windows(8).any(|w| w == b"Krishnan"), "names must not be readable");
+
+        // a relative's computer: asked once, wrong password refused
+        let rel = computer("relative");
+        let fl = file_lock_in(&rel, f.clone()).unwrap();
+        assert!(fl.locked && !fl.known);
+        assert_eq!(rel.resolve(&f).unwrap_err(), "LOCKED");
+        assert_eq!(unlock_file_in(&rel, f.clone(), None, true).unwrap_err(), NEED_PASSWORD);
+        assert_eq!(unlock_file_in(&rel, f.clone(), Some("mango tree".into()), true).unwrap_err(), crypt::WRONG_PASSWORD);
+        unlock_file_in(&rel, f.clone(), Some("mango tree on the terrace".into()), false).unwrap();
+        assert_eq!(people(&rel, &f).len(), 3);
+        let rid = import_tree_in(&rel, f.clone()).unwrap();
+        let info = rel.store.info(&rid).unwrap();
+        assert_eq!(info.uid, owner.store.info(&id).unwrap().uid);
+        assert!(info.kid.is_some() && !info.owner);
+        open(&rel, &rid);
+        assert!(set_family_password_in(&rel, "my own password".into()).is_err(), "only the owner changes it");
+        assert!(show_family_password_in(&rel).is_ok());
+
+        // their changes come back locked with the same password; the owner isn't asked
+        put(&rel, "people", "me", r#"{"id":"me","given":"Arun","livesIn":"Chennai"}"#);
+        let back = file(&rel, "back.vamsam");
+        export_tree_in(&rel, back.clone(), true, None, None, None).unwrap();
+        let back_at_owner = file(&owner, "back.vamsam");
+        fs::copy(&back, &back_at_owner).unwrap();
+        assert!(file_lock_in(&owner, back_at_owner.clone()).unwrap().known);
+        unlock_file_in(&owner, back_at_owner.clone(), None, false).unwrap();
+        assert!(people(&owner, &back_at_owner).iter().any(|p| p.contains("Chennai")));
+
+        // the owner changes the password: new files need the new one, once
+        set_family_password_in(&owner, "banyan by the river".into()).unwrap();
+        assert_eq!(show_family_password_in(&owner).unwrap(), "banyan by the river");
+        let f2 = file(&owner, "family2.vamsam");
+        export_tree_in(&owner, f2.clone(), true, None, None, None).unwrap();
+        assert!(!file_lock_in(&rel, f2.clone()).unwrap().known);
+        unlock_file_in(&rel, f2.clone(), Some("banyan by the river".into()), true).unwrap();
+        adopt_file_lock_in(&rel, f2.clone()).unwrap();
+        assert_eq!(rel.store.info(&rid).unwrap().kid, owner.store.info(&id).unwrap().kid, "the copy moves to the new password");
+        let old_back = file(&owner, "old.vamsam");
+        fs::copy(&back, &old_back).unwrap();
+        assert!(file_lock_in(&owner, old_back).unwrap().known, "files with the old password still open");
+
+        // one side only, with its own password
+        let only = Some(vec!["dad".to_string(), "me".to_string()]);
+        let part = file(&owner, "dad.vamsam");
+        export_tree_in(&owner, part.clone(), true, None, None, only.clone()).unwrap();
+        unlock_file_in(&owner, part.clone(), None, false).unwrap();
+        assert_eq!(people(&owner, &part).len(), 2);
+        let bid = branch_tree_in(&owner, "Dad's side".into(), only.unwrap(), serde_json::json!({ "main": id, "of": "me", "side": "dad" }), Some("peacock feather blue".into())).unwrap();
+        let b = owner.store.info(&bid).unwrap();
+        assert!(b.owner && b.kid.is_some() && b.kid != owner.store.info(&id).unwrap().kid);
+        assert_eq!(b.people, 2);
+        assert!(branch_tree_in(&owner, "x".into(), vec![], serde_json::json!({}), Some("short".into())).is_err());
+        assert_eq!(owner.store.list_trees().unwrap().len(), 2, "a refused copy leaves nothing behind");
+
+        // after a restart without "remember", the relative types it once more to share
+        let rel = restart(rel);
+        open(&rel, &rid);
+        assert!(!tree_lock_in(&rel).unwrap().known);
+        assert_eq!(export_tree_in(&rel, file(&rel, "x.vamsam"), true, None, None, None).unwrap_err(), NEED_PASSWORD);
+        assert_eq!(enter_family_password_in(&rel, "mango tree on the terrace".into(), false).unwrap_err(), crypt::WRONG_PASSWORD);
+        assert!(enter_family_password_in(&rel, "banyan by the river".into(), false).unwrap().known);
+        export_tree_in(&rel, file(&rel, "x.vamsam"), true, None, None, None).unwrap();
+    }
 }

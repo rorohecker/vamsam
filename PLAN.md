@@ -177,4 +177,39 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Larger text by default: the biggest size that leaves a maximised window room (125% on a 1920-wide screen, 140% on very large ones, less on small laptops). A size picked in the menu still wins; "100%" in the menu now resets to that default.
 - Narrower windows: the top bar tightens (Tamil label hidden, smaller gaps; birthdays button moves to the ⋯ menu only) so nothing slides under the window buttons.
 
+## Done in 0.9.0 (screens in design/branches-and-passwords.html)
+
+**Side copies (branches)**
+- With Dad's/Mum's side on, the ⋯ menu offers "Make a copy of this side…": a new tree with only the people
+  the filter shows. Same family id, so it merges both ways; meta `branch` records whose side it is
+  (person id + side) and which main tree it came from.
+- Branch → main: opening the main tree shows "Your copy … has N changes to bring in" (or merge a family
+  file from it as usual). People simply not in the branch are never treated as removed
+  (removals come only from the `removed` list).
+- Main → branch: opening a branch checks the main tree on this computer (same family id, not a branch);
+  if it has changes for that side, a bar offers "Review N updates from <main tree>". The review only
+  offers people on that side, including people added there since. Nothing updates without a review.
+- Share dialog: "Whole tree / Dad's side / Mum's side" of whoever the filter is on (you by default), so a
+  one-side family file can be sent without keeping a branch.
+- Tree list marks branches ("Dad's side of …") and the main tree they follow.
+
+**Family password**
+- Every family file (everyday and photos & recordings) is encrypted: Argon2id key from the password,
+  XChaCha20-Poly1305 in chunks (big media files stream). File header: magic, format, key id, salt, KDF cost;
+  the family id isn't readable without the password.
+- The tree that set the password (the owner's) can change it and "Show password"; imported copies use the
+  password they were opened with and can't change it (an app rule, not proof of ownership: there are no accounts).
+- Sharing for the first time asks the owner to choose a password (at least 8 characters, typed twice,
+  with a reminder to send it separately from the file: by message or in person).
+- A relative enters the password once; it is kept per key id in the computer's own safe store (Windows
+  Credential Manager / macOS Keychain), so later files open without asking. A changed password asks once more.
+- Each branch may have its own password (key id per tree), so one side can't open the other side's files.
+- The locked-file prompt doesn't say who sent it: that is inside the lock (the mockup showed a name).
+- Unlocked copies of opened files live in the app's `unlocked/` folder for the session and are deleted at the next start.
+- Merging a file locked with a newer password moves a relative's copy onto it (`adopt_file_lock`).
+- "Copy" next to the shown password; unlocked copies are also deleted when the app closes.
+- Fixed: Enter in a dialog's text box (Rename tree, New tree, passwords) pressed Cancel; it now presses the main button.
+- Older unencrypted files still open. Older apps opening an encrypted file are told to update.
+- The tree on each computer stays unencrypted (protected by the computer login); backups as today.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

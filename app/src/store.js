@@ -9,6 +9,26 @@ const ROW_TABLES = ['people', 'unions', 'links', 'photos', 'meta', 'media'];
 const FILTERS = [{ name: 'Vamsam family file', extensions: ['vamsam'] }];
 const PRIVATE_FIELDS = ['notes', 'callLatin', 'callTamil'];
 
+/**
+ * Only the people in `keep` (a Set of ids), with the couples, links, photos and recordings among
+ * them: one side of the family. The same rule as the backend's `keep_only`. Meta (the removed
+ * list) is kept as it is: people left out are not "removed".
+ */
+export function filterRows(rows, keep) {
+  const out = { ...rows, people: {}, unions: {}, links: {}, photos: {}, media: {} };
+  for (const [id, p] of Object.entries(rows.people || {})) if (keep.has(id)) out.people[id] = p;
+  for (const [id, u] of Object.entries(rows.unions || {})) {
+    const ps = Array.isArray(u.partners) ? u.partners : [u.partners].filter(Boolean);
+    if (ps.every((x) => keep.has(x))) out.unions[id] = u;
+  }
+  for (const [id, l] of Object.entries(rows.links || {})) if (keep.has(l.child) && out.unions[l.union]) out.links[id] = l;
+  const used = new Set(Object.values(out.links).map((l) => l.union));
+  for (const [id, u] of Object.entries(out.unions)) if (!(u.partners || []).length && !used.has(id)) delete out.unions[id];
+  for (const [id, x] of Object.entries(rows.photos || {})) if (keep.has(id)) out.photos[id] = x;
+  for (const [id, m] of Object.entries(rows.media || {})) if (keep.has(m.person)) out.media[id] = m;
+  return out;
+}
+
 /* ---------------- desktop ---------------- */
 
 const inv = (cmd, args, options) => T.core.invoke(cmd, args, options);
@@ -28,13 +48,38 @@ const desktop = {
     return out;
   },
   saveChanges: (changes) => (changes.length ? inv('save_changes', { changes }) : Promise.resolve()),
-  async exportTree(share, suggested, stamp = null, media = false) {
+  /** `only`: ids of the people to include (one side of the family). Family files are locked. */
+  async exportTree(share, suggested, stamp = null, media = false, only = null) {
     let path = await T.dialog.save({ defaultPath: `${suggested}.vamsam`, filters: FILTERS });
     if (!path) return null;
     if (!path.toLowerCase().endsWith('.vamsam')) path += '.vamsam';
-    await inv('export_tree', { path, share, stamp: stamp && JSON.stringify(stamp), media });
+    await inv('export_tree', { path, share, stamp: stamp && JSON.stringify(stamp), media, only: only && [...only] });
     return path;
   },
+  /* the family password: errors come back as WRONG_PASSWORD / NEED_PASSWORD / LOCKED */
+  treeLock: () => inv('tree_lock'),
+  setFamilyPassword: (password) => inv('set_family_password', { password }),
+  showFamilyPassword: () => inv('show_family_password'),
+  enterFamilyPassword: (password, remember) => inv('enter_family_password', { password, remember }),
+  fileLock: (path) => inv('file_lock', { path }),
+  unlockFile: (path, password = null, remember = true) => inv('unlock_file', { path, password, remember }),
+  adoptFileLock: (path) => inv('adopt_file_lock', { path }),
+  /* side copies */
+  branchTree: (name, ids, branch, password = null) => inv('branch_tree', { name, ids: [...ids], branch, password }),
+  async readTree(id) {
+    const raw = await inv('read_tree', { id });
+    const out = Object.fromEntries(ROW_TABLES.map((t) => [t, {}]));
+    for (const t of ROW_TABLES)
+      for (const [rid, data] of raw[t] || []) {
+        try {
+          out[t][rid] = t === 'photos' ? data : JSON.parse(data);
+        } catch {
+          /* skip a damaged row */
+        }
+      }
+    return out;
+  },
+  treePath: (id) => inv('tree_path', { id }),
   /** Photos & recordings: bytes go straight to the tree file, not through JSON. */
   putMedia: (id, mime, bytes) => inv('put_media', bytes, { headers: { 'x-id': id, 'x-mime': mime } }),
   getMedia: (id) => inv('get_media', { id }),
@@ -95,7 +140,11 @@ const info = (id, t) => ({
   uid: t.uid,
   people: Object.keys(t.rows.people).length,
   updated: t.updated || 0,
+  branch: t.branch || null,
+  kid: t.lock?.kid || null,
+  owner: !!t.lock?.owner,
 });
+const webLock = (t) => ({ set: !!t.lock, owner: !!t.lock?.owner, known: !!t.lock, changed: t.lock?.changed || null });
 
 const parsed = new WeakMap();
 async function webParse(file) {
@@ -177,8 +226,11 @@ const web = {
     t.updated = now();
     writeAll(w);
   },
-  async exportTree(share, suggested, stamp = null, media = false) {
+  async exportTree(share, suggested, stamp = null, media = false, only = null) {
     const t = structuredClone(readAll().trees[webCur]);
+    // the browser preview can't lock files, but it asks for the password the same way
+    if (share && !t.lock) throw new Error('NEED_PASSWORD');
+    if (share && only) t.rows = filterRows(t.rows, new Set(only));
     if (share && !media) {
       t.rows.media = {};
       t.mediaData = {};
@@ -236,13 +288,61 @@ const web = {
     if (!u) throw new Error('That photo or recording is missing.');
     return (await dataUrlToBytes(u)).buffer;
   },
+  async treeLock() {
+    return webLock(readAll().trees[webCur]);
+  },
+  async setFamilyPassword(password) {
+    const w = readAll();
+    const t = w.trees[webCur];
+    if (t.lock && !t.lock.owner) throw new Error('Only the person who set this family password can change it.');
+    if (password.length < 8) throw new Error('Use at least 8 letters or numbers.');
+    t.lock = { kid: rid(), owner: true, pw: password, changed: now() };
+    writeAll(w);
+    return webLock(t);
+  },
+  async showFamilyPassword() {
+    const t = readAll().trees[webCur];
+    if (!t.lock) throw new Error('NEED_PASSWORD');
+    return t.lock.pw;
+  },
+  async enterFamilyPassword(password) {
+    const t = readAll().trees[webCur];
+    if (t.lock?.pw !== password) throw new Error('WRONG_PASSWORD');
+    return webLock(t);
+  },
+  fileLock: async () => ({ locked: false, known: true }),
+  unlockFile: async () => {},
+  adoptFileLock: async () => {},
+  async branchTree(name, ids, branch, password = null) {
+    const w = readAll();
+    const src = w.trees[webCur];
+    const id = rid();
+    const rows = filterRows(structuredClone(src.rows), new Set(ids));
+    const lock = password ? { kid: rid(), owner: true, pw: password, changed: now() } : src.lock;
+    w.trees[id] = { name, uid: src.uid, rows, mediaData: structuredClone(src.mediaData || {}), versions: [], updated: now(), branch, lock };
+    writeAll(w);
+    return id;
+  },
+  async readTree(id) {
+    const t = readAll().trees[id];
+    return { ...structuredClone(t.rows), meta: { ...(t.rows.meta || {}), info: { name: t.name, uid: t.uid } } };
+  },
+  treePath: async (id) => `tree:${id}`,
   async getFileMedia(file, id) {
+    if (typeof file === 'string' && file.startsWith('tree:')) {
+      const u = readAll().trees[file.slice(5)]?.mediaData?.[id];
+      if (!u) throw new Error('That photo or recording is missing.');
+      return (await dataUrlToBytes(u)).buffer;
+    }
     const u = (await webParse(file)).mediaData?.[id];
     if (!u) throw new Error('That photo or recording isn’t in the file.');
     return (await dataUrlToBytes(u)).buffer;
   },
   async copyMedia(file, ids) {
-    const src = (await webParse(file)).mediaData || {};
+    const src =
+      typeof file === 'string' && file.startsWith('tree:')
+        ? readAll().trees[file.slice(5)]?.mediaData || {}
+        : (await webParse(file)).mediaData || {};
     const w = readAll();
     const t = w.trees[webCur];
     t.mediaData ||= {};

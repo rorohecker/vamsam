@@ -72,6 +72,12 @@ pub struct TreeInfo {
     pub uid: String,
     pub people: i64,
     pub updated: i64,
+    /// A copy of one side of another tree: { main, of, side, label }.
+    pub branch: Option<serde_json::Value>,
+    /// The family password this tree's files are locked with (its key id), if one is set.
+    pub kid: Option<String>,
+    /// This tree set its password (so it may change it); copies opened from a file may not.
+    pub owner: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -103,6 +109,53 @@ fn write_info(conn: &Connection, name: &str, uid: &str) -> rusqlite::Result<()> 
         params![data, now_ms()],
     )?;
     Ok(())
+}
+
+/// A meta row's JSON, if there is one.
+pub fn read_meta(conn: &Connection, id: &str) -> Option<serde_json::Value> {
+    let raw: Option<String> = conn
+        .query_row("SELECT data FROM meta WHERE id = ?1", [id], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten();
+    raw.and_then(|s| serde_json::from_str(&s).ok())
+}
+
+pub fn write_meta(conn: &Connection, id: &str, v: &serde_json::Value) -> Res<()> {
+    conn.execute(
+        "INSERT INTO meta (id, data, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        params![id, v.to_string(), now_ms()],
+    )
+    .map(|_| ())
+    .map_err(e)
+}
+
+/// Keeps only the people in `ids`, with the couples, links, photos and recordings among them.
+/// Nothing goes on the removed list: people simply left out of a copy are not "removed".
+pub fn keep_only(conn: &Connection, ids: &[String]) -> Res<()> {
+    conn.execute_batch("DROP TABLE IF EXISTS temp.keep; CREATE TEMP TABLE keep (id TEXT PRIMARY KEY);").map_err(e)?;
+    {
+        let mut st = conn.prepare("INSERT OR IGNORE INTO temp.keep (id) VALUES (?1)").map_err(e)?;
+        for id in ids {
+            st.execute([id]).map_err(e)?;
+        }
+    }
+    conn.execute_batch(
+        "DELETE FROM people WHERE id NOT IN (SELECT id FROM temp.keep);
+         DELETE FROM unions WHERE EXISTS (
+             SELECT 1 FROM json_each(unions.data, '$.partners') j
+             WHERE COALESCE(j.value, '') NOT IN (SELECT id FROM temp.keep));
+         DELETE FROM links WHERE COALESCE(json_extract(data, '$.child'), '') NOT IN (SELECT id FROM temp.keep)
+             OR COALESCE(json_extract(data, '$.union'), '') NOT IN (SELECT id FROM unions);
+         DELETE FROM unions WHERE COALESCE(json_array_length(data, '$.partners'), 0) = 0
+             AND id NOT IN (SELECT json_extract(data, '$.union') FROM links WHERE json_extract(data, '$.union') IS NOT NULL);
+         DELETE FROM photos WHERE id NOT IN (SELECT id FROM temp.keep);
+         DELETE FROM media WHERE COALESCE(json_extract(data, '$.person'), '') NOT IN (SELECT id FROM temp.keep);
+         DELETE FROM media_data WHERE id NOT IN (SELECT id FROM media);
+         DROP TABLE temp.keep;",
+    )
+    .map_err(e)
 }
 
 fn people_count(conn: &Connection) -> i64 {
@@ -184,7 +237,17 @@ impl Store {
         Self::check_id(id)?;
         let conn = Connection::open_with_flags(self.tree_db(id), OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(e)?;
         let (name, uid) = read_info(&conn);
-        Ok(TreeInfo { id: id.into(), name, uid, people: people_count(&conn), updated: last_updated(&conn) })
+        let lock = read_meta(&conn, "lock");
+        Ok(TreeInfo {
+            id: id.into(),
+            name,
+            uid,
+            people: people_count(&conn),
+            updated: last_updated(&conn),
+            branch: read_meta(&conn, "branch"),
+            kid: lock.as_ref().and_then(|l| l.get("kid")?.as_str().map(String::from)),
+            owner: lock.as_ref().and_then(|l| l.get("owner")?.as_bool()).unwrap_or(false),
+        })
     }
 
     pub fn list_trees(&self) -> Res<Vec<TreeInfo>> {
@@ -215,9 +278,32 @@ impl Store {
         fs::create_dir_all(self.tree_dir(&id)).map_err(e)?;
         vacuum_into(conn, &self.tree_db(&id))?;
         let c2 = open_db(&self.tree_db(&id)).map_err(e)?;
-        // a duplicate is a new, separate tree
+        // a duplicate is a new, separate tree: not a side copy, and it sets its own password
         write_info(&c2, name, &new_id()).map_err(e)?;
+        c2.execute("DELETE FROM meta WHERE id IN ('branch', 'lock')", []).map_err(e)?;
         Ok(id)
+    }
+
+    /// A copy of one side of the open tree: only the people in `ids`. It keeps the family id,
+    /// so changes can be merged either way, and remembers which tree and side it came from.
+    pub fn branch_tree(&self, conn: &Connection, name: &str, ids: &[String], branch: &serde_json::Value) -> Res<String> {
+        let id = new_id();
+        fs::create_dir_all(self.tree_dir(&id)).map_err(e)?;
+        let made = (|| -> Res<()> {
+            vacuum_into(conn, &self.tree_db(&id))?;
+            let c2 = open_db(&self.tree_db(&id)).map_err(e)?;
+            let (_, uid) = read_info(&c2);
+            write_info(&c2, name, &uid).map_err(e)?;
+            keep_only(&c2, ids)?;
+            c2.execute("DELETE FROM changelog", []).map_err(e)?;
+            write_meta(&c2, "branch", branch)?;
+            c2.execute_batch("VACUUM").map_err(e)?;
+            Ok(())
+        })();
+        if made.is_err() {
+            let _ = fs::remove_dir_all(self.tree_dir(&id));
+        }
+        made.map(|_| id)
     }
 
     pub fn rename(conn: &Connection, name: &str) -> Res<()> {
@@ -241,6 +327,11 @@ impl Store {
 
     /// `with_media`: a share copy that keeps photos and recordings (the bigger "photos & recordings" file).
     pub fn export_with(conn: &Connection, dest: &Path, share: bool, with_media: bool, stamp: Option<&str>) -> Res<()> {
+        Self::export_part(conn, dest, share, with_media, stamp, None)
+    }
+
+    /// `only`: a family file with just these people (one side of the family).
+    pub fn export_part(conn: &Connection, dest: &Path, share: bool, with_media: bool, stamp: Option<&str>, only: Option<&[String]>) -> Res<()> {
         vacuum_into(conn, dest)?;
         let out = Connection::open(dest).map_err(e)?;
         if let Some(st) = stamp {
@@ -284,6 +375,9 @@ impl Store {
             }
             // keep what merging needs: the family id, the file format and who was removed
             out.execute("DELETE FROM meta WHERE id NOT IN ('info', 'format', 'removed', 'shared')", []).map_err(e)?;
+            if let Some(ids) = only {
+                keep_only(&out, ids)?;
+            }
             // rewrite the file so deleted text can't be recovered from free pages
             out.execute_batch("VACUUM").map_err(e)?;
         }
@@ -588,6 +682,57 @@ mod tests {
         Store::tidy_media(&c).unwrap();
         let left: i64 = c.query_row("SELECT COUNT(*) FROM media_data", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 1);
+    }
+
+    #[test]
+    fn side_copies_keep_only_their_people() {
+        let root = tmp_root("branch");
+        let s = Store::new(root.clone()).unwrap();
+        let id = s.create_tree("Raman family").unwrap();
+        let c = open_db(&s.tree_db(&id)).unwrap();
+        // dad + mum (u1) with child me; mum's parents (u2); a parentless pair of siblings (u3, no partners)
+        for p in ["dad", "mum", "me", "gran", "gramps", "sib1", "sib2"] {
+            put(&c, "people", p, &format!(r#"{{"id":"{p}"}}"#));
+        }
+        put(&c, "unions", "u1", r#"{"id":"u1","partners":["dad","mum"]}"#);
+        put(&c, "unions", "u2", r#"{"id":"u2","partners":["gran","gramps"]}"#);
+        put(&c, "unions", "u3", r#"{"id":"u3","partners":[]}"#);
+        put(&c, "unions", "u4", r#"{"id":"u4","partners":[]}"#);
+        put(&c, "links", "l1", r#"{"id":"l1","child":"me","union":"u1"}"#);
+        put(&c, "links", "l2", r#"{"id":"l2","child":"mum","union":"u2"}"#);
+        put(&c, "links", "l3", r#"{"id":"l3","child":"sib1","union":"u3"}"#);
+        put(&c, "links", "l4", r#"{"id":"l4","child":"sib2","union":"u4"}"#);
+        put(&c, "photos", "gran", "data:x");
+        put(&c, "media", "m1", r#"{"id":"m1","person":"gran"}"#);
+        put(&c, "media", "m2", r#"{"id":"m2","person":"dad"}"#);
+        put(&c, "meta", "removed", r#"{"people":{"old":1}}"#);
+        let keep: Vec<String> = ["dad", "mum", "me", "sib1"].iter().map(|x| x.to_string()).collect();
+        let b = s.branch_tree(&c, "Raman family (Dad's side)", &keep, &serde_json::json!({ "main": id, "of": "me", "side": "dad" })).unwrap();
+        let info = s.info(&b).unwrap();
+        assert_eq!(info.uid, s.info(&id).unwrap().uid, "a side copy is the same family");
+        assert_eq!(info.people, 4);
+        assert_eq!(info.branch.unwrap()["side"], "dad");
+        let rows = Store::read_file(&s.tree_db(&b)).unwrap();
+        let ids = |t: &str| {
+            let mut v: Vec<String> = rows[t].iter().map(|r| r.0.clone()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(ids("unions"), ["u1", "u3"]);
+        assert_eq!(ids("links"), ["l1", "l3"]);
+        assert!(ids("photos").is_empty());
+        assert_eq!(ids("media"), ["m2"]);
+        assert!(rows["meta"].iter().any(|r| r.0 == "removed" && r.1.contains("old")), "nobody left out is marked removed");
+        // a one-side family file
+        let f = root.join("dad.vamsam");
+        Store::export_part(&c, &f, true, false, None, Some(&keep)).unwrap();
+        let rows = Store::read_file(&f).unwrap();
+        assert_eq!(rows["people"].len(), 4);
+        assert!(!rows["meta"].iter().any(|r| r.0 == "branch" || r.0 == "lock"));
+        // a duplicate is not a side copy
+        let cb = open_db(&s.tree_db(&b)).unwrap();
+        let d = s.duplicate_tree(&cb, "dup").unwrap();
+        assert!(s.info(&d).unwrap().branch.is_none());
     }
 
     #[test]

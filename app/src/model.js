@@ -569,3 +569,19 @@ export function familySide(id, which) {
   for (const x of [...out]) for (const p of partnersOf(x)) out.add(p.id);
   return { people: out, parent: par || null };
 }
+
+/**
+ * Runs `fn` with another tree's rows standing in for the open tree's (for working out who is on
+ * one side of a family in a tree that isn't open). Synchronous, so nothing else sees the swap.
+ */
+export function withRows(rows, fn) {
+  const keep = { people: S.people, unions: S.unions, links: S.links };
+  S.people = rows.people || {};
+  S.unions = rows.unions || {};
+  S.links = rows.links || {};
+  try {
+    return fn();
+  } finally {
+    Object.assign(S, keep);
+  }
+}

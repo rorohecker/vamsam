@@ -24,6 +24,12 @@ after that it opens like any other app.
 - **Windows:** double-click the `.vamsam` file.
 - **Mac / anywhere:** open Vamsam, click the **⋯** button (top right), then **Open a family file…**.
 
+Family files are locked with a **family password**. Whoever sent you the file sends the
+password separately (by message or in person). Type it once: with **Remember on this computer**
+ticked, later files from the same family open without asking. Spaces and capital letters count.
+You need Vamsam 0.9 or newer to open a locked file; older copies update themselves
+(⋯ → **About & updates**).
+
 Vamsam will ask **"Who are you in this tree?"** Pick yourself, and it will show what *you* call
 everyone. This choice stays on your computer, so the same file works for everyone in the family.
 
@@ -40,8 +46,23 @@ their children), Vamsam asks what to do:
 
 You can also use ⋯ → **Merge changes from a family file…** at any time.
 
+When you share your copy back, it is locked with the same family password, so you don't
+choose one. Only the person who first shared the tree can change the password (⋯ → **Family
+password…**); if they do, you're asked for the new one the next time you open a file from them.
+
+## Sharing just one side of the family
+
+Turn on **Dad's side** or **Mum's side**, then:
+
+- ⋯ → **Share with family…** lets you pick **Whole tree / Dad's side / Mum's side**, so your
+  mum's relatives can get a file with just their side.
+- ⋯ → **Make a copy of Dad's side…** makes a separate tree with only that side, optionally with
+  its own password. When you open either tree, a bar over the tree offers any changes the other
+  one has (**Review**), and you tick what to bring across. Merging a one-side copy back never
+  removes anyone from the other side.
+
 **Different versions of Vamsam are fine.** Files work both ways between older and newer copies
-of the app. If a file was made with a newer version, Vamsam opens it, keeps every detail, and
+of the app (locked files need 0.9 or newer). If a file was made with a newer version, Vamsam opens it, keeps every detail, and
 suggests updating so you can see them all. Vamsam checks for updates by itself
 (⋯ → **About & updates**).
 
