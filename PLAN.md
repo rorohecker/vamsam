@@ -147,4 +147,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Deleting the tree you're in can't leave a save landing in the deleted tree
 - Undo/redo selects and centres whoever comes back
 
+## Done in 0.8.2
+- Brothers and sisters whose parents aren't in the tree hang from a solid branch (was a dashed tie), with a small add-parents mark that opens Add a parent; the new parent links to all of them.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

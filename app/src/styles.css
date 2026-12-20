@@ -502,3 +502,8 @@ body.has-tamil-kb .panel { padding-bottom: 300px; }
 .side-pills button:hover { color: var(--ink); }
 .side-pills button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 .side-pills button.is-missing { opacity: .45; }
+.add-parents { cursor: pointer; }
+.add-parents:hover circle { stroke: var(--seal); fill: #fff; }
+.add-parents:hover path { stroke: var(--seal); }
+.add-parents:focus-visible { outline: none; }
+.add-parents:focus-visible circle { stroke: var(--seal); stroke-dasharray: none; }

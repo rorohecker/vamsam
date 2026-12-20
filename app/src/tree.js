@@ -92,16 +92,19 @@ export function drawTree(world, ctx) {
       sx = a.x;
       sy = a.y + R;
     } else {
-      // no parents recorded: a small tie above the siblings
+      // parents not in the tree yet: the brothers and sisters still hang from one solid branch,
+      // which starts at a small "add their parents" mark where the parents would be
       const xs = kids.map((l) => pos.get(l.child).x);
-      const y = pos.get(kids[0].child).y - R - 16;
-      const sib = kids.some((l) => l.child === selectedId);
-      const color = sib ? REL.siblings : '#8C867B';
-      const op = focus && !sib ? FADE : 1;
-      if (kids.length > 1)
-        ties.push(`<path d="M${Math.min(...xs)} ${y}H${Math.max(...xs)}" stroke="${color}" stroke-width="1.6" stroke-dasharray="3 5" opacity="${op}"/>`);
-      for (const x of xs) ties.push(`<path d="M${x} ${y}V${y + 10}" stroke="${color}" stroke-width="1.6" opacity="${op}"/>`);
-      continue;
+      sx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      sy = pos.get(kids[0].child).y - R - 66;
+      const op = focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8;
+      ties.push(
+        `<g class="add-parents" data-id="${esc(kids[0].child)}" role="button" tabindex="0" aria-label="Add their parents" opacity="${op}">` +
+          `<title>Parents not added yet. Click to add them</title>` +
+          `<circle cx="${sx}" cy="${sy - 11}" r="11" fill="#F4EFE4" stroke="#8C867B" stroke-width="1.4" stroke-dasharray="3 3"/>` +
+          `<path d="M${sx - 5} ${sy - 11}H${sx + 5}M${sx} ${sy - 16}V${sy - 6}" stroke="#8C867B" stroke-width="1.6" stroke-linecap="round"/>` +
+          `</g>`,
+      );
     }
     // Each child hangs from one branch: down from the couple, along a bar over the siblings,
     // then down to the child. Brothers and sisters share the bar, so each family reads as a group.
@@ -202,7 +205,7 @@ export function drawTree(world, ctx) {
 
 /* ---------------- pan & zoom ---------------- */
 
-export function makeViewport(svg, world, { onTap, onDoubleTap }) {
+export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents }) {
   const v = { tx: 0, ty: 0, k: 1 };
   const apply = () => world.setAttribute('transform', `translate(${v.tx} ${v.ty}) scale(${v.k})`);
   // Sizes in the SVG's own CSS pixels. With page zoom (text size in the browser version) these
@@ -278,6 +281,8 @@ export function makeViewport(svg, world, { onTap, onDoubleTap }) {
   });
   svg.addEventListener('pointerup', () => {
     if (drag && !drag.moved) {
+      const add = drag.target.closest?.('.add-parents');
+      if (add) onAddParents?.(add.dataset.id);
       const hit = drag.target.closest?.('.hit');
       if (hit) onTap(hit.dataset.id);
     }
@@ -289,6 +294,11 @@ export function makeViewport(svg, world, { onTap, onDoubleTap }) {
     if (hit) onDoubleTap(hit.dataset.id);
   });
   svg.addEventListener('keydown', (e) => {
+    const add = e.target.closest?.('.add-parents');
+    if (add && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      onAddParents?.(add.dataset.id);
+    }
     const hit = e.target.closest?.('.hit');
     if (hit && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();

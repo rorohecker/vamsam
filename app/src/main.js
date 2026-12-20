@@ -31,6 +31,7 @@ const world = $('#world');
 const viewport = makeViewport(svg, world, {
   onTap: (id) => select(id),
   onDoubleTap: (id) => select(id, true),
+  onAddParents: (id) => addRelative('parent', id),
 });
 
 /* ---------------- small helpers ---------------- */
