@@ -9,6 +9,7 @@
 import { S, P, mutate, uid, fullName, shortName } from './model.js';
 import { api } from './store.js';
 import { esc } from './tree.js';
+import { cropPhoto } from './crop.js';
 
 const MAX_SIDE = 2000;
 const MAX_BYTES = 60 * 1024 * 1024;
@@ -250,9 +251,21 @@ async function addAudioFiles(personId, files, ctx) {
   if (failed.length) ctx.toast(`Couldn’t add ${failed.join(', ')}`, true);
 }
 
-/** Uses a stored photo as the person's profile photo (a small copy, which family files carry). */
-async function makeProfile(personId, mediaId) {
+/**
+ * Uses a stored photo as the person's profile photo (a small copy, which family files carry).
+ * `crop`: let them place it in the round frame first; resolves false if they cancel.
+ */
+async function makeProfile(personId, mediaId, crop = false) {
   const blob = new Blob([await api.getMedia(mediaId)], { type: 'image/jpeg' });
+  if (crop) {
+    const url = await cropPhoto(blob, { title: `Photo of ${esc(shortName(P(personId)))}` });
+    if (!url) return false;
+    mutate((s) => {
+      s.photos[personId] = url;
+      s.people[personId].hasPhoto = true;
+    });
+    return true;
+  }
   const bmp = await createImageBitmap(blob);
   const k = Math.min(1, 480 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
@@ -264,6 +277,7 @@ async function makeProfile(personId, mediaId) {
     s.photos[personId] = url;
     s.people[personId].hasPhoto = true;
   });
+  return true;
 }
 
 /* ---------------- photo viewer ---------------- */
@@ -316,8 +330,10 @@ function openViewer(personId, startId, ctx) {
     if (act === 'prev') (i = (i - 1 + list.length) % list.length), draw();
     if (act === 'next') (i = (i + 1) % list.length), draw();
     if (act === 'profile') {
-      await makeProfile(personId, list[i].id);
-      ctx.toast('Profile photo changed');
+      if (await makeProfile(personId, list[i].id, true)) {
+        ctx.toast('Profile photo changed');
+        ctx.onChange(true);
+      }
     }
     if (act === 'remove') {
       const m = list[i];

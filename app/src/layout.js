@@ -324,19 +324,27 @@ export function build(visible, rootId, byCloseness) {
     if (!better) break;
   }
 
-  // Couples: the partner who has parents here sits on the side nearer those parents,
-  // so married-in partners end up on the outside and siblings stay together.
+  // Couples: each partner sits on the side nearer their own family, so married-in partners end up
+  // on the outside and brothers & sisters stay together. Someone's family is where their parents
+  // are, or, when their parents aren't in the tree, where their brothers & sisters stand.
+  const familyX = (id) => {
+    const px = avg(visParents(id).map(xOf));
+    if (px != null) return px;
+    return avg(coChildren(id).filter((c) => visible.has(c) && gen.get(c) === gen.get(id) && blockOf.get(c) !== blockOf.get(id)).map(xOf));
+  };
   const orientCouples = () => {
-  for (const g0 of gens) {
-    for (const b of rows.get(g0)) {
-      if (b.members.length !== 2) continue;
-      const [l0, r0] = b.members;
-      const pl = avg(visParents(l0).map(xOf));
-      const pr = avg(visParents(r0).map(xOf));
-      if (pl != null && pr == null && pl > b.x) b.members.reverse();
-      else if (pr != null && pl == null && pr < b.x) b.members.reverse();
+    for (const g0 of gens) {
+      for (const b of rows.get(g0)) {
+        if (b.members.length !== 2) continue;
+        const [l0, r0] = b.members;
+        const pl = familyX(l0);
+        const pr = familyX(r0);
+        if (pl != null && pr != null) {
+          if (pl > pr) b.members.reverse();
+        } else if (pl != null && pl > b.x) b.members.reverse();
+        else if (pr != null && pr < b.x) b.members.reverse();
+      }
     }
-  }
   };
   orientCouples();
 

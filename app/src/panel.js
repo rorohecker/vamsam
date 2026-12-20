@@ -9,6 +9,7 @@ import { esc, INK, SEAL } from './tree.js';
 import { dateInputs, readDate, formatDate, ageOn } from './dates.js';
 import { openTamilKeyboard } from './tamilkb.js';
 import { mediaSection, bindMedia } from './media.js';
+import { cropPhoto } from './crop.js';
 import { knownField, labelOf, show as showValue } from './merge.js';
 import { NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday, rasiOfPada, rasisOfStar, padasByRasi } from './astro.js';
 
@@ -448,8 +449,16 @@ function bind(el, id, ctx) {
   el.querySelector('[data-act="photo"]').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', async () => {
     const f = fileInput.files[0];
+    fileInput.value = ''; // picking the same file again still opens the cropper
     if (!f) return;
-    const url = await shrinkImage(f, 480);
+    let url;
+    try {
+      url = await cropPhoto(f, { title: `Photo of ${esc(shortName(P(id)))}` });
+    } catch {
+      ctx.toast(`Couldn’t read ${f.name}. iPhone photos (HEIC) may need to be shared as JPEG first.`, true);
+      return;
+    }
+    if (!url) return;
     mutate((st) => {
       st.photos[id] = url;
       st.people[id].hasPhoto = true;
@@ -491,24 +500,6 @@ function bind(el, id, ctx) {
     if (!(await ctx.confirm(`Remove ${name} from the tree?${others ? ' Their family links will be removed too.' : ''} You can undo this with Ctrl+Z.`, `Remove ${name}`))) return;
     mutate(() => removePerson(id));
     ctx.onRemoved(id);
-  });
-}
-
-/** Resizes a picked image to a square-ish JPEG so family files stay small. */
-function shrinkImage(file, max) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * k);
-      c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(img.src);
-      resolve(c.toDataURL('image/jpeg', 0.85));
-    };
-    img.onerror = reject;
-    img.src = URL.createObjectURL(file);
   });
 }
 

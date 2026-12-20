@@ -166,4 +166,9 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Add-a-relative form: "Lives in" next to Birthplace.
 - Adding a sibling fills in the family name of the parents they share (the father's when both), not the person's own, which may be a married name; it follows the parents picked until typed over.
 
+## Done in 0.8.6
+- Profile photos: picking one (or "Use as profile photo" from someone's album) opens a crop & zoom step in the round frame: drag to place it, zoom with the slider, wheel, pinch or +/-; saved as a square.
+- Layout: each partner in a couple sits on the side nearer their own family, and for someone whose parents aren't in the tree that's where their brothers & sisters stand, so a married-in partner no longer lands between siblings.
+- Lines: the drop and "add their parents" mark over parentless brothers & sisters slide clear of another family's line, so the crossing gets a proper hop; bends tighten when a line crosses right beside them.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

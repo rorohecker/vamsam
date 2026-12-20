@@ -536,3 +536,16 @@ body.has-tamil-kb .panel { padding-bottom: 300px; }
 .people-search:focus-within { border-color: var(--ink); background: var(--paper-2); }
 .people-search input { width: 150px; border: 0; background: transparent; font: 400 13px var(--gothic); color: var(--ink); outline: none; padding: 0; }
 .people-search .finder-list { top: 34px; left: -1px; }
+
+/* ---------- photo crop & zoom ---------- */
+.crop-dlg { width: min(380px, 94vw); }
+.crop-dlg .hint { margin-bottom: 14px; }
+.crop-view { position: relative; width: min(300px, 100%); aspect-ratio: 1; margin: 0 auto; background: #2a2620; cursor: grab; touch-action: none; user-select: none; overflow: hidden; }
+.crop-view:active { cursor: grabbing; }
+.crop-view:focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
+.crop-view canvas { display: block; width: 100%; height: 100%; }
+/* the round frame the photo will be seen in; outside it is dimmed */
+.crop-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgb(30 27 23 / .55); outline: 2px solid rgb(241 236 226 / .9); outline-offset: -2px; pointer-events: none; }
+.crop-zoom { display: flex; align-items: center; gap: 10px; width: min(300px, 100%); margin: 14px auto 4px; font: 500 18px var(--gothic); color: var(--muted); }
+.crop-zoom input { flex: 1; accent-color: var(--seal); width: auto; height: auto; }
+.crop-dlg .actions .text-btn { margin-right: auto; }

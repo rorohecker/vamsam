@@ -49,6 +49,7 @@ export function drawTree(world, ctx) {
   const hot = []; // highlighted lines, drawn on top
   const ties = [];
   const wires = []; // child lines, drawn after every family is known so crossings can hop
+  const marks = []; // "add their parents" marks over brothers & sisters whose parents aren't in the tree
   for (const u of Object.values(S.unions)) {
     const ps = u.partners.filter((p) => pos.has(p));
     const kids = linksOfUnion(u.id).filter((l) => pos.has(l.child));
@@ -98,14 +99,9 @@ export function drawTree(world, ctx) {
       const xs = kids.map((l) => pos.get(l.child).x);
       sx = (Math.min(...xs) + Math.max(...xs)) / 2;
       sy = pos.get(kids[0].child).y - R - 66;
-      const op = focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8;
-      ties.push(
-        `<g class="add-parents" data-id="${esc(kids[0].child)}" role="button" tabindex="0" aria-label="Add their parents" opacity="${op}">` +
-          `<title>Parents not added yet. Click to add them</title>` +
-          `<circle cx="${sx}" cy="${sy - 11}" r="11" fill="#F4EFE4" stroke="#8C867B" stroke-width="1.4" stroke-dasharray="3 3"/>` +
-          `<path d="M${sx - 5} ${sy - 11}H${sx + 5}M${sx} ${sy - 16}V${sy - 6}" stroke="#8C867B" stroke-width="1.6" stroke-linecap="round"/>` +
-          `</g>`,
-      );
+      // the "add their parents" mark is drawn once the lines are placed: it may slide sideways
+      // to keep clear of another family's line
+      marks.push({ uid: u.id, sx, sy, lo: Math.min(...xs), hi: Math.max(...xs), child: kids[0].child, op: focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8 });
     }
     // Each child hangs from one branch: down from the couple, along a bar over the siblings,
     // then down to the child. Brothers and sisters share the bar, so each family reads as a group.
@@ -151,6 +147,41 @@ export function drawTree(world, ctx) {
     }
   }
   for (const wv of wires) wv.jy -= 10 * (lane.get(`${wv.ty}|${wv.uid}`) || 0);
+
+  // Brothers & sisters whose parents aren't in the tree can hang from anywhere over them: if
+  // another family's line runs down right beside their drop (too close to hop or to tell apart),
+  // the drop and its mark slide along until they're clear.
+  const CLEAR = 2 * HOP + 8;
+  for (const mk of marks) {
+    const own = wires.filter((wv) => wv.uid === mk.uid);
+    const top = mk.sy - 24;
+    const bottom = Math.max(...own.map((wv) => wv.jy)) + 2;
+    const others = [];
+    for (const wv of wires) {
+      if (wv.uid === mk.uid) continue;
+      const segs = Math.abs(wv.cx - wv.sx) < 2 ? [[wv.sx, wv.sy, wv.ty]] : [[wv.sx, wv.sy, wv.jy], [wv.cx, wv.jy, wv.ty]];
+      for (const [x, y1, y2] of segs) if (y1 < bottom && y2 > top) others.push(x);
+    }
+    const clear = (x) => others.every((o) => Math.abs(o - x) >= CLEAR);
+    if (clear(mk.sx)) continue;
+    let best = null;
+    for (let d = 4; d <= mk.hi - mk.lo; d += 4) {
+      for (const x of [mk.sx - d, mk.sx + d]) if (best == null && x > mk.lo + 20 && x < mk.hi - 20 && clear(x)) best = x;
+      if (best != null) break;
+    }
+    if (best == null) continue;
+    mk.sx = best;
+    for (const wv of own) wv.sx = best;
+  }
+  for (const { sx, sy, child, op } of marks)
+    ties.push(
+      `<g class="add-parents" data-id="${esc(child)}" role="button" tabindex="0" aria-label="Add their parents" opacity="${op}">` +
+        `<title>Parents not added yet. Click to add them</title>` +
+        `<circle cx="${sx}" cy="${sy - 11}" r="11" fill="#F4EFE4" stroke="#8C867B" stroke-width="1.4" stroke-dasharray="3 3"/>` +
+        `<path d="M${sx - 5} ${sy - 11}H${sx + 5}M${sx} ${sy - 16}V${sy - 6}" stroke="#8C867B" stroke-width="1.6" stroke-linecap="round"/>` +
+        `</g>`,
+    );
+
   const verticals = [];
   for (const wv of wires) {
     if (Math.abs(wv.cx - wv.sx) < 2) verticals.push({ uid: wv.uid, x: wv.sx, y1: wv.sy, y2: wv.ty });
@@ -172,8 +203,15 @@ export function drawTree(world, ctx) {
   };
   for (const { uid, sx, sy, cx, ty, jy, color, lit, dash, op, w } of wires) {
     const dx = cx - sx;
-    const r = Math.min(14, Math.abs(dx) / 2, Math.max(0, (jy - sy) / 2));
+    let r = Math.min(14, Math.abs(dx) / 2, Math.max(0, (jy - sy) / 2));
     const sg = Math.sign(dx);
+    // another family's line crossing right by a bend: tighten the bend so there's room to hop it
+    const tight = verticals.some(
+      (v) =>
+        v.uid !== uid && v.y1 < jy - 2 && v.y2 > jy + 2 &&
+        (((v.x - sx) * sg > 1 && (v.x - sx) * sg <= r + HOP + 1) || ((cx - v.x) * sg > 1 && (cx - v.x) * sg <= r + HOP + 1)),
+    );
+    if (tight) r = Math.min(r, 2);
     const d =
       Math.abs(dx) < 2
         ? `M${sx} ${sy}V${ty}`
