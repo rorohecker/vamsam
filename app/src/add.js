@@ -3,6 +3,7 @@
 import { S, P, mutate, shortName, fullName, parentLinks, unionsOf, linksOfUnion, newPerson, newUnion, newLink, pruneUnions } from './model.js';
 import { esc } from './tree.js';
 import { dateInputs, readDate } from './dates.js';
+import { NAKSHATRAS, RASIS, rasisOfStar } from './astro.js';
 
 const GENDER_WORDS = {
   parent: ['Father', 'Mother', 'Parent'],
@@ -18,6 +19,8 @@ export function openAdd(dialog, kind, personId) {
   const name = esc(shortName(p));
   const [m, f, o] = GENDER_WORDS[kind];
   const famDefault = kind === 'child' || kind === 'sibling' ? p.family || '' : '';
+  // a parent of someone who has died has very likely died too (the box can be unticked)
+  const deadAbove = kind === 'parent' && p.living === false;
 
   let extra = '';
   if (kind === 'parent') {
@@ -104,8 +107,16 @@ export function openAdd(dialog, kind, personId) {
         <div class="fld"><label for="a-given">Given name</label><input id="a-given" name="given" required autocomplete="off"></div>
         <div class="fld"><label for="a-middle">Middle name</label><input id="a-middle" name="middle" placeholder="Optional" autocomplete="off"></div>
         <div class="fld wide"><label for="a-family">Family name</label><input id="a-family" name="family" value="${esc(famDefault)}" autocomplete="off"></div>
+        <div class="fld"><label for="a-nick">Known as</label><input id="a-nick" name="nickname" placeholder="Everyday name, e.g. Ravi" autocomplete="off"></div>
+        <div class="fld"><label for="a-bplace">Birthplace</label><input id="a-bplace" name="birthPlace" placeholder="Town or city" autocomplete="off"></div>
         <div class="wide">${dateInputs('born', '', 'Birthday', { idPrefix: 'a' })}</div>
-        <div class="fld wide check"><label><input type="checkbox" name="deceased"> No longer living</label></div>
+        <div class="fld"><label for="a-star">Star (nakshatram)</label>
+          <select id="a-star" name="nakshatra"><option value="">—</option>${NAKSHATRAS.map(([l], i) => `<option value="${i}">${l}</option>`).join('')}</select></div>
+        <div class="fld"><label for="a-rasi">Moon sign (rasi)</label>
+          <select id="a-rasi" name="rasi"><option value="">—</option>${RASIS.map(([l, , sym], i) => `<option value="${i}">${sym} ${l}</option>`).join('')}</select></div>
+        <div class="fld wide check"><label><input type="checkbox" name="deceased"${deadAbove ? ' checked' : ''}> No longer living</label>
+          ${deadAbove ? `<p class="fine">Ticked because ${name} is no longer living. Untick if they are.</p>` : ''}</div>
+        <div class="wide" data-died${deadAbove ? '' : ' hidden'}>${dateInputs('died', '', 'Date of death', { idPrefix: 'a' })}</div>
         ${extra}
       </div>
       <div class="actions">
@@ -115,6 +126,14 @@ export function openAdd(dialog, kind, personId) {
     </form>`;
 
   const form = dialog.querySelector('form');
+  const died = form.querySelector('[data-died]');
+  form.deceased.addEventListener('change', () => (died.hidden = !form.deceased.checked));
+  // a star that falls wholly in one rasi fills the rasi in
+  form.nakshatra.addEventListener('change', () => {
+    const opts = form.nakshatra.value === '' ? [] : rasisOfStar(+form.nakshatra.value);
+    if (opts.length === 1) form.rasi.value = String(opts[0]);
+    else if (opts.length && !opts.includes(+form.rasi.value)) form.rasi.value = '';
+  });
   const typeSel = form.querySelector('#a-type');
   const syncType = () =>
     form.querySelectorAll('[data-show-for]').forEach((el) => {
@@ -138,7 +157,7 @@ export function openAdd(dialog, kind, personId) {
       () => {
         if (dialog.returnValue !== 'ok') return resolve(null);
         const fd = new FormData(form);
-        resolve(apply(kind, personId, fd, readDate(form, 'born')));
+        resolve(apply(kind, personId, fd, readDate(form, 'born'), fd.get('deceased') ? readDate(form, 'died') : ''));
       },
       { once: true },
     );
@@ -148,7 +167,7 @@ export function openAdd(dialog, kind, personId) {
   });
 }
 
-function apply(kind, personId, fd, born) {
+function apply(kind, personId, fd, born, diedOn) {
   return mutate(() => {
     const nid = newPerson({
       given: fd.get('given').trim(),
@@ -157,6 +176,15 @@ function apply(kind, personId, fd, born) {
       gender: fd.get('gender') || '',
       born,
       living: !fd.get('deceased'),
+      ...Object.fromEntries(
+        [
+          ['nickname', (fd.get('nickname') || '').trim()],
+          ['birthPlace', (fd.get('birthPlace') || '').trim()],
+          ['died', diedOn],
+          ['nakshatra', fd.get('nakshatra') || ''],
+          ['rasi', fd.get('rasi') || ''],
+        ].filter(([, v]) => v),
+      ),
     });
     if (kind === 'partner') {
       const u = newUnion([personId, nid], { status: fd.get('status'), since: (fd.get('since') || '').trim() });

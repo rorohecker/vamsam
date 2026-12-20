@@ -42,7 +42,7 @@ export function computeLayout(visible, rootId) {
   return b.cross < a.cross ? b.pos : a.pos;
 }
 
-function build(visible, rootId, byCloseness) {
+export function build(visible, rootId, byCloseness) {
   const pos = new Map();
   const list = [...visible];
   if (!list.length) return { pos, cross: 0 };
@@ -123,7 +123,9 @@ function build(visible, rootId, byCloseness) {
     parentsOf(id)
       .filter((x) => visible.has(x.id) && x.type !== 'step')
       .map((x) => x.union)
-      .sort()[0] || null);
+      .sort()[0] ||
+    parentLinks(id).find((x) => x.link.type !== 'step' && !x.union.partners.some((p) => visible.has(p)) && coChildren(id).some((c) => visible.has(c)))?.union.id ||
+    null);
   const gapBetween = (a, b) => {
     const fa = famOf(a.members[a.members.length - 1]);
     const fb = famOf(b.members[0]);
@@ -145,7 +147,8 @@ function build(visible, rootId, byCloseness) {
     const vals = [];
     for (const m of b.members) {
       const rel = down ? visParents(m) : visKids(m);
-      const a = avg(rel.map(xOf));
+      let a = avg(rel.map(xOf));
+      if (a == null && down) a = avg(coChildren(m).filter((c) => visible.has(c)).map(xOf)); // their parents aren't shown
       if (a != null) vals.push(a - off(m));
     }
     return avg(vals);
@@ -197,11 +200,32 @@ function build(visible, rootId, byCloseness) {
   };
   // Going down, blocks sort by their parents' place; brothers and sisters by placeInFamily.
   const downKey = (b) => {
+    // brothers & sisters of someone on your line, whose parents aren't shown: right beside them,
+    // on the side away from their partner's family, so the line's two families don't mix
+    for (const m of b.members) {
+      if (line.has(m) || visParents(m).length) continue;
+      const u = birthUnion(m);
+      const kids = u && kidsOfUnion.get(u.id);
+      const lk = kids?.find((id) => line.has(id));
+      if (!lk || blockOf.get(lk) === b) continue;
+      const kb = blockOf.get(lk);
+      const base = downKey(kb);
+      if (base == null) continue;
+      const inLaws = avg(kb.members.filter((x) => x !== lk).flatMap((x) => visParents(x)).map(xOf));
+      const dir = inLaws != null ? Math.sign(xOf(lk) - inLaws) || -1 : lean(lk) || -1;
+      const order = oldestFirst(kids.filter((id) => id !== lk));
+      // eldest farthest out on the left, nearest on the right, so ages still read left to right
+      const k = dir < 0 ? order.length - order.indexOf(m) : order.indexOf(m) + 1;
+      return base + dir * 0.001 * k;
+    }
     const vals = [];
     let rank = null;
+    // a partner whose parents are shown decides where the couple goes; brothers & sisters
+    // without parents shown only count when no one in the couple has parents here
+    const withParents = b.members.some((m) => visParents(m).length);
     for (const m of b.members) {
       let a = avg(visParents(m).map(xOf));
-      if (a == null) {
+      if (a == null && !withParents) {
         const u = birthUnion(m);
         if (u && hasVisCo(m)) a = groupAnchor(u);
       }
@@ -219,10 +243,12 @@ function build(visible, rootId, byCloseness) {
     if (w != null) return w;
     return null;
   };
+  const bucket = (b) => Math.sign(avg(b.members.map(lean)) || 0);
   const sortRow = (row, down) => {
     anchorOf.clear();
     const keyed = row.map((b) => ({ b, k: (down ? downKey(b) : upKey(b)) ?? b.x }));
-    keyed.sort((p, q) => p.k - q.k);
+    // built around you: dad's side always left of your parents, mum's side right
+    keyed.sort((p, q) => (byCloseness ? bucket(q.b) - bucket(p.b) : 0) || p.k - q.k);
     row.splice(0, row.length, ...keyed.map((x) => x.b));
     pack(row);
   };
@@ -250,7 +276,34 @@ function build(visible, rootId, byCloseness) {
       for (let j = i + 1; j < es.length; j++) if ((es[i][0] - es[j][0]) * (es[i][1] - es[j][1]) < -1e-6) n++;
     return n;
   };
-  const crossingsAt = (g0) => crossingsBelow(g0) + crossingsBelow(g0 + 1); // lines into and out of a row
+  // brothers & sisters whose parents aren't shown hang from one bar: anyone else standing
+  // between them means that bar crosses lines, so it counts like a crossing
+  const coGroups = new Map(); // gen -> [ids of one parentless family]
+  for (const [uid, kids] of kidsOfUnion) {
+    const u = kids.length > 1 && birthUnion(kids[0]);
+    if (!u || u.partners.some((p) => visible.has(p))) continue;
+    const g0 = gen.get(kids[0]);
+    const same = kids.filter((k) => gen.get(k) === g0);
+    if (same.length > 1) (coGroups.get(g0) || coGroups.set(g0, []).get(g0)).push(same);
+  }
+  const byGen = new Map();
+  for (const id of list) (byGen.get(gen.get(id)) || byGen.set(gen.get(id), []).get(gen.get(id))).push(id);
+  const spreadAt = (g0) => {
+    let n = 0;
+    for (const grp of coGroups.get(g0) || []) {
+      const xs = grp.map(xOf);
+      const lo = Math.min(...xs);
+      const hi = Math.max(...xs);
+      const inGroup = new Set(grp.flatMap((id) => blockOf.get(id).members)); // their partners stand beside them
+      for (const id of byGen.get(g0)) {
+        if (inGroup.has(id)) continue;
+        const x = xOf(id);
+        if (x > lo && x < hi) n++;
+      }
+    }
+    return n;
+  };
+  const crossingsAt = (g0) => crossingsBelow(g0) + crossingsBelow(g0 + 1) + spreadAt(g0); // lines into and out of a row
   for (let pass = 0; pass < 6; pass++) {
     let better = false;
     for (const g0 of gens) {
@@ -258,6 +311,7 @@ function build(visible, rootId, byCloseness) {
       for (let i = 0; i + 1 < row.length; i++) {
         const before = crossingsAt(g0);
         if (!before) break;
+        if (byCloseness && bucket(row[i]) !== bucket(row[i + 1])) continue; // never across the sides
         [row[i], row[i + 1]] = [row[i + 1], row[i]];
         pack(row);
         if (crossingsAt(g0) < before) better = true;
@@ -272,6 +326,7 @@ function build(visible, rootId, byCloseness) {
 
   // Couples: the partner who has parents here sits on the side nearer those parents,
   // so married-in partners end up on the outside and siblings stay together.
+  const orientCouples = () => {
   for (const g0 of gens) {
     for (const b of rows.get(g0)) {
       if (b.members.length !== 2) continue;
@@ -282,6 +337,8 @@ function build(visible, rootId, byCloseness) {
       else if (pr != null && pl == null && pr < b.x) b.members.reverse();
     }
   }
+  };
+  orientCouples();
 
   // 4. spacing: pull toward parents/children, then push apart
   const resolve = (row) => {
@@ -311,8 +368,10 @@ function build(visible, rootId, byCloseness) {
     }
   }
 
+  orientCouples(); // again, now that everyone has settled
   for (const id of list) pos.set(id, { x: xOf(id), y: gen.get(id) * GEN_GAP, gen: gen.get(id) });
   let cross = 0;
   for (const cg of edgesByGen.keys()) cross += crossingsBelow(cg);
+  for (const g0 of coGroups.keys()) cross += spreadAt(g0);
   return { pos, cross };
 }

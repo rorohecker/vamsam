@@ -127,10 +127,29 @@ function visibleSet() {
 /** Whose Dad's/Mum's side the filter shows: whoever is selected (you, if no one is). */
 const sideBase = () => (ui.selected && P(ui.selected) ? ui.selected : selfId());
 
+/**
+ * The layout only depends on who is shown, how they are linked, and age order, so it is kept
+ * while names or notes change: typing in a name redraws at once without re-arranging the tree.
+ */
+let layoutMemo = { key: '', pos: null };
+let quickFrame = 0;
+function layoutKey(vis, root) {
+  const parts = [root];
+  for (const id of vis) {
+    const p = P(id);
+    parts.push(id, p.born || '', p.birthOrder || '');
+  }
+  for (const u of Object.values(S.unions)) parts.push(u.id, u.partners.join('+'));
+  for (const l of Object.values(S.links)) parts.push(l.child, l.union, l.type);
+  return parts.join('|');
+}
 function renderTree() {
   const self = selfId();
   const vis = visibleSet();
-  ui.pos = computeLayout(vis, self && vis.has(self) ? self : ui.selected);
+  const root = self && vis.has(self) ? self : ui.selected;
+  const key = layoutKey(vis, root);
+  if (key !== layoutMemo.key || !layoutMemo.pos) layoutMemo = { key, pos: computeLayout(vis, root) };
+  ui.pos = layoutMemo.pos;
   const sides = computeSides(self);
   const from = fromId();
   const rel = from && ui.selected ? relate(from, ui.selected, from === self) : null;
@@ -188,9 +207,20 @@ function renderPanelNow(sides = computeSides(selfId())) {
     showTamil: L.showTamil !== false,
     sides,
     onChange: (structural) => {
-      const s = renderTree();
-      renderFinder();
-      if (structural) renderPanelNow(s);
+      if (structural) {
+        cancelAnimationFrame(quickFrame);
+        quickFrame = 0;
+        renderPanelNow(renderTree());
+        renderFinder();
+        return;
+      }
+      // typing: one redraw per frame, however fast the keys come
+      if (!quickFrame)
+        quickFrame = requestAnimationFrame(() => {
+          quickFrame = 0;
+          renderTree();
+          renderFinder();
+        });
     },
     onSelect: (id, center) => select(id, center),
     onAdd: addRelative,
@@ -1179,7 +1209,7 @@ function searchPeople(q, from = fromId()) {
   const self = from;
   const rows = Object.values(S.people).map((p) => {
     const rel = self ? relate(self, p.id, self === selfId()) : null;
-    const hay = norm([p.given, p.middle, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin, personStatus(p.id).label, p.livesIn].join(' '));
+    const hay = norm([p.given, p.middle, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin, personStatus(p.id).label, p.livesIn, p.birthPlace, p.nativePlace, p.placesLived].join(' '));
     return { p, rel, hay, name: fullName(p) };
   });
   if (!n) return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -1294,6 +1324,14 @@ makeCombo($('#from-input'), $('#from-list'), {
   after: renderFinder,
 });
 $('#from-reset').addEventListener('click', () => setFrom(null));
+// general search: find anyone and go to them
+const peopleSearch = $('#people-search');
+makeCombo(peopleSearch, $('#people-search-list'), {
+  relTo: selfId,
+  current: () => ui.selected,
+  onPick: (id) => select(id, true),
+  after: () => (peopleSearch.value = ''),
+});
 $('#side-pills').addEventListener('click', (e) => {
   const b = e.target.closest('[data-side]');
   if (!b) return;
@@ -1456,7 +1494,7 @@ document.addEventListener('keydown', (e) => {
     return;
   } else if (mod && k === 'f') {
     e.preventDefault();
-    finder.focus();
+    peopleSearch.focus();
   } else if (mod && !typing && k === 'z') {
     e.preventDefault();
     e.shiftKey ? doRedo() : doUndo();

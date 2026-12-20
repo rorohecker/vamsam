@@ -153,4 +153,11 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 ## Done in 0.8.3
 - Oldest-to-youngest list under Siblings in the person panel, with arrows to set the order when birth years aren't known (saved as birthOrder, 1 = eldest; it wins over birth years). It sets the left-to-right order in the tree (top row too) and the older/younger words (Anna/Thambi, Akka/Thangai, Periyappa/Chithappa).
 
+## Done in 0.8.4
+- Add-a-relative form: Known as (everyday name), birthplace, star and rasi (a star that sits in one rasi fills it in), and a date of death when "No longer living" is ticked. Adding a parent of someone who has died ticks it by default.
+- "Search anyone" box over the tree (Ctrl+F): name, everyday name, Tamil name, relationship or place; Enter jumps to them.
+- Faster editing: the layout is kept until the structure, birthdays or age order change, and typing redraws once per frame.
+- Wire jumps: unrelated branches in the same row get their own level, and where a line still crosses a branch, the branch hops over it.
+- Layout: brothers & sisters of someone on your line whose parents aren't in the tree sit right beside them (away from the in-laws); the partner with parents shown places a couple; dad's side always left and mum's side right of your parents; partner sides re-checked after spacing. On the real tree: crossings 18 -> 2.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

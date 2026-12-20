@@ -48,6 +48,7 @@ export function drawTree(world, ctx) {
   const edges = [];
   const hot = []; // highlighted lines, drawn on top
   const ties = [];
+  const wires = []; // child lines, drawn after every family is known so crossings can hop
   for (const u of Object.values(S.unions)) {
     const ps = u.partners.filter((p) => pos.has(p));
     const kids = linksOfUnion(u.id).filter((l) => pos.has(l.child));
@@ -123,18 +124,64 @@ export function drawTree(world, ctx) {
       const dash = l.type === 'adopted' ? '9 7' : l.type === 'step' || l.type === 'foster' || l.type === 'guardian' ? '2 6' : 'none';
       const op = focus && !lit ? FADE : lit ? 1 : 0.65;
       const w = path ? 4 : lit ? 2.8 : 1.7;
-      const dx = c.x - sx;
-      const r = Math.min(14, Math.abs(dx) / 2, Math.max(0, (jy - sy) / 2));
-      const sg = Math.sign(dx);
-      const d =
-        Math.abs(dx) < 2
-          ? `M${sx} ${sy}V${ty}`
-          : `M${sx} ${sy}V${jy - r}Q${sx} ${jy} ${sx + sg * r} ${jy}H${c.x - sg * r}Q${c.x} ${jy} ${c.x} ${jy + r}V${ty}`;
-      const out = lit ? hot : edges;
-      out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash}" opacity="${op}"/>`);
-      // a fainter second stroke, offset a little, for the brush feel
-      out.push(`<path d="${d}" transform="translate(1.6 1.2)" fill="none" stroke="${color}" stroke-width="${lit ? 1.2 : 0.7}" stroke-linecap="round" opacity="${focus && !lit ? 0.1 : 0.45}"/>`);
+      wires.push({ uid: u.id, sx, sy, cx: c.x, ty, jy, color, lit, dash, op, w });
     }
+  }
+
+  // Families in the same row whose branches overlap get their own level, so two unrelated
+  // branches never run along the same line; where an unrelated line still crosses a branch,
+  // the branch hops over it, like a wire on a circuit diagram.
+  const HOP = 6;
+  const rows = new Map(); // ty -> uid -> span
+  for (const wv of wires) {
+    const row = rows.get(wv.ty) || rows.set(wv.ty, new Map()).get(wv.ty);
+    const sp = row.get(wv.uid) || { a: wv.sx, b: wv.sx };
+    sp.a = Math.min(sp.a, wv.cx);
+    sp.b = Math.max(sp.b, wv.cx);
+    row.set(wv.uid, sp);
+  }
+  const lane = new Map(); // `${ty}|${uid}` -> level
+  for (const [ty, row] of rows) {
+    const ends = []; // right end of what each level already holds
+    for (const [uid, sp] of [...row].sort((p, q) => p[1].a - q[1].a || p[1].b - q[1].b)) {
+      let k = ends.findIndex((e) => e + 16 < sp.a);
+      if (k < 0) k = Math.min(ends.length, 3);
+      ends[k] = Math.max(ends[k] ?? -Infinity, sp.b);
+      lane.set(`${ty}|${uid}`, k);
+    }
+  }
+  for (const wv of wires) wv.jy -= 10 * (lane.get(`${wv.ty}|${wv.uid}`) || 0);
+  const verticals = [];
+  for (const wv of wires) {
+    if (Math.abs(wv.cx - wv.sx) < 2) verticals.push({ uid: wv.uid, x: wv.sx, y1: wv.sy, y2: wv.ty });
+    else verticals.push({ uid: wv.uid, x: wv.sx, y1: wv.sy, y2: wv.jy }, { uid: wv.uid, x: wv.cx, y1: wv.jy, y2: wv.ty });
+  }
+  const bar = (x1, x2, y, uid) => {
+    const dir = Math.sign(x2 - x1);
+    const xs = [...new Set(verticals
+      .filter((v) => v.uid !== uid && v.y1 < y - 2 && v.y2 > y + 2 && (v.x - x1) * dir > HOP + 1 && (x2 - v.x) * dir > HOP + 1)
+      .map((v) => Math.round(v.x)))].sort((p, q) => (p - q) * dir);
+    let d = '';
+    let last = -Infinity;
+    for (const x of xs) {
+      if (Math.abs(x - last) < 2 * HOP + 2) continue; // too close to the last hop
+      d += `H${x - dir * HOP}A${HOP} ${HOP} 0 0 ${dir > 0 ? 1 : 0} ${x + dir * HOP} ${y}`;
+      last = x;
+    }
+    return d + `H${x2}`;
+  };
+  for (const { uid, sx, sy, cx, ty, jy, color, lit, dash, op, w } of wires) {
+    const dx = cx - sx;
+    const r = Math.min(14, Math.abs(dx) / 2, Math.max(0, (jy - sy) / 2));
+    const sg = Math.sign(dx);
+    const d =
+      Math.abs(dx) < 2
+        ? `M${sx} ${sy}V${ty}`
+        : `M${sx} ${sy}V${jy - r}Q${sx} ${jy} ${sx + sg * r} ${jy}${bar(sx + sg * r, cx - sg * r, jy, uid)}Q${cx} ${jy} ${cx} ${jy + r}V${ty}`;
+    const out = lit ? hot : edges;
+    out.push(`<path data-u="${uid}" d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash}" opacity="${op}"/>`);
+    // a fainter second stroke, offset a little, for the brush feel
+    out.push(`<path d="${d}" transform="translate(1.6 1.2)" fill="none" stroke="${color}" stroke-width="${lit ? 1.2 : 0.7}" stroke-linecap="round" opacity="${focus && !lit ? 0.1 : 0.45}"/>`);
   }
   edges.push(...hot);
 

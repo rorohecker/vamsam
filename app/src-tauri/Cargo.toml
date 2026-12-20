@@ -1,6 +1,6 @@
 [package]
 name = "vamsam"
-version = "0.8.3"
+version = "0.8.4"
 license = "MIT"
 description = "A local-first family tree"
 edition = "2021"

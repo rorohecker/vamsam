@@ -105,6 +105,11 @@
     </svg>
 
     <div class="stage-top">
+      <div class="people-search" role="search">
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10.2 10.2L14.5 14.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input id="people-search" role="combobox" aria-label="Search for anyone" aria-autocomplete="list" aria-expanded="false" aria-controls="people-search-list" autocomplete="off" spellcheck="false" placeholder="Search anyone" title="Search by name, everyday name, Tamil name, relationship or place (Ctrl+F)">
+        <ul id="people-search-list" class="finder-list" role="listbox" hidden></ul>
+      </div>
       <div class="side-pills" id="side-pills" role="group" aria-label="Which side of the family">
         <button type="button" data-side="" aria-pressed="true">Both sides</button>
         <button type="button" data-side="dad" aria-pressed="false">Dad’s side</button>
