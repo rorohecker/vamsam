@@ -17,6 +17,7 @@ import { personStatus, starBirthday, starNames } from './panel.js';
 import { NAKSHATRAS } from './astro.js';
 import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './tamilkb.js';
 import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
+import { openTutorial } from './tutorial.js';
 
 const $ = (s) => document.querySelector(s);
 // from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on one person's family.
@@ -27,6 +28,7 @@ const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side:
 const fromId = () => (ui.from && P(ui.from) ? ui.from : selfId());
 const T = window.__TAURI__;
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD = IS_MAC ? '⌘' : 'Ctrl';
 
 const svg = $('#tree');
 const world = $('#world');
@@ -173,6 +175,7 @@ function layoutKey(vis, root) {
   return parts.join('|');
 }
 function renderTree() {
+  searchCache.clear(); // names, links or details may have changed
   const self = selfId();
   const vis = visibleSet();
   const root = self && vis.has(self) ? self : ui.selected;
@@ -431,7 +434,7 @@ async function offerParentFixes(auto = false) {
           )
           .join('')}
       </ul>
-      <p class="fine">Untick any that aren’t right, for example a stepchild. You can undo this with Ctrl+Z, and find it again in ⋯ → Check family links.</p>
+      <p class="fine">Untick any that aren’t right, for example a stepchild. You can undo this with ${MOD}+Z, and find it again in ⋯ → Check family links.</p>
       <div class="actions">
         <button class="btn" value="later">Not now</button>
         <button class="btn primary" value="ok">Link the ticked ones</button>
@@ -450,7 +453,7 @@ async function offerParentFixes(auto = false) {
       mutate(() => applyParentFixes(picked));
       renderAll();
       fitSoon();
-      toast(`Linked ${plural(picked.reduce((n, f) => n + f.kids.length, 0), 'child', 'children')} to both parents. Ctrl+Z undoes it.`);
+      toast(`Linked ${plural(picked.reduce((n, f) => n + f.kids.length, 0), 'child', 'children')} to both parents. ${MOD}+Z undoes it.`);
     },
     { once: true },
   );
@@ -772,8 +775,8 @@ async function reviewMerge(rows, source, opts = {}) {
     renderAll();
     fitSoon();
     const parts = [done.added && `${done.added} added`, done.changed && `${done.changed} updated`, done.removed && `${done.removed} removed`].filter(Boolean);
-    if (opts.local) toast(`Brought in: ${parts.join(', ') || 'no changes'}. ${IS_MAC ? '⌘' : 'Ctrl'}+Z undoes it.`);
-    else toast(`Merged: ${parts.join(', ') || 'no changes'}. ${IS_MAC ? '⌘' : 'Ctrl'}+Z undoes it.`, false, { label: 'Share back', run: openShare });
+    if (opts.local) toast(`Brought in: ${parts.join(', ') || 'no changes'}. ${MOD}+Z undoes it.`);
+    else toast(`Merged: ${parts.join(', ') || 'no changes'}. ${MOD}+Z undoes it.`, false, { label: 'Share back', run: openShare });
     checkLinked();
   });
 }
@@ -1423,7 +1426,7 @@ async function openFamilyPassword() {
     <p class="hint">${
       lock.owner
         ? `Used for every family file from “${esc(tree.name)}”.${when}`
-        : `Set by whoever first shared “${esc(tree.name)}” with you. Only they can change it.`
+        : `Set by whoever first shared “${esc(tree.name)}” with you. ${pw ? 'You can pass it on to other relatives who have the file: by message or in person, not with the file.' : 'Enter it here once and you can see it and pass it on to other relatives.'} Only they can change it.`
     }</p>
     <div class="actions spread">
       ${lock.owner ? '<button class="btn" value="change">Change password…</button>' : !pw ? '<button class="btn" value="enter">Enter it…</button>' : '<span></span>'}
@@ -1446,7 +1449,7 @@ async function openFamilyPassword() {
         'Relatives are asked for the new one the next time they open a file from you. Files you sent before still open with the old one.',
       ),
     );
-  if (act === 'enter') await safely(enterTreePassword);
+  if (act === 'enter' && (await safely(enterTreePassword))) await safely(openFamilyPassword); // now it can be shown
 }
 
 /* ---------------- sharing ---------------- */
@@ -1719,47 +1722,146 @@ function stepTextSize(dir) {
 
 /* ---------------- finding people ---------------- */
 
+// Tamil vowel signs are combining marks (\p{M}): they must survive, or Tamil names can't be found.
 const norm = (s) =>
   String(s || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+/**
+ * The same name spelt the usual other ways in English letters: Lakshmi/Laxmi, Senthil/Sendhil,
+ * Murugan/Murukan, Geetha/Gita, Sri/Shree, Vijay/Wijay. Used only for a weaker match.
+ */
+const loose = (w) =>
+  w
+    .replace(/x/g, 'ks')
+    .replace(/ph/g, 'f')
+    .replace(/w/g, 'v')
+    .replace(/([bcdgkpstz])h/g, '$1')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/d/g, 't')
+    .replace(/g/g, 'k')
+    .replace(/z/g, 's')
+    .replace(/y$/, 'i')
+    .replace(/(.)\1+/g, '$1');
 
 /** Small edit distance: enough for "Mohammed"/"Muhammad", "Lakshmi"/"Laxmi". */
 function near(a, b) {
   if (Math.abs(a.length - b.length) > 2) return false;
-  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
-  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
-  for (let i = 1; i <= a.length; i++)
-    for (let j = 1; j <= b.length; j++)
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return dp[a.length][b.length] <= (a.length >= 6 ? 2 : 1);
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length] <= (a.length >= 5 ? 2 : 1);
 }
 
-function searchPeople(q, from = fromId()) {
-  const n = norm(q);
-  const self = from;
+/** Everyday words for relationships, so "grandma", "mum" or "cousin" find the right people. */
+const EVERYDAY = [
+  [/grandmother/i, 'grandma granny nana nani gran'],
+  [/grandfather/i, 'grandpa granddad grandad nana gramps'],
+  [/^mother$/i, 'mum mom mummy mommy ma'],
+  [/^father$/i, 'dad daddy papa pa'],
+  [/brother/i, 'bro'],
+  [/sister/i, 'sis'],
+  [/husband|wife|partner/i, 'spouse'],
+  [/cousin/i, 'cousin'],
+  [/aunt|uncle|cousin|niece|nephew/i, 'relative'],
+];
+const everyday = (en) => (en ? EVERYDAY.filter(([re]) => re.test(en)).map(([, w]) => w).join(' ') : '');
+
+/**
+ * What search looks through, worked out once per person and reused for every key pressed
+ * (relationships are the slow part). Dropped whenever the tree is redrawn after a change.
+ */
+const searchCache = new Map(); // whose terms -> rows
+function searchIndex(from) {
+  const key = from || '';
+  if (searchCache.has(key)) return searchCache.get(key);
+  const self = selfId();
   const rows = Object.values(S.people).map((p) => {
-    const rel = self ? relate(self, p.id, self === selfId()) : null;
-    const hay = norm([p.given, p.middle, p.family, p.nickname, p.birthName, p.nativeName, rel?.en, rel?.ta?.latin, p.callLatin, personStatus(p.id).label, p.livesIn, p.birthPlace, p.nativePlace, p.placesLived].join(' '));
-    return { p, rel, hay, name: fullName(p) };
+    const rel = from ? relate(from, p.id, from === self) : null;
+    const name = fullName(p);
+    const nameWords = norm([p.given, p.middle, p.family].join(' ')).split(' ').filter(Boolean);
+    // labelled fields, so a match that isn't on the name can say why it was found
+    const fields = [
+      ['Known as', p.nickname],
+      ['Birth name', p.birthName],
+      ['Tamil name', p.nativeName],
+      ['', [rel?.en, everyday(rel?.en), rel?.ta?.latin, rel?.ta?.script, p.callLatin, p.callTamil].filter(Boolean).join(' ')],
+      ['', personStatus(p.id).label],
+      ['Lives in', p.livesIn],
+      ['Born in', p.birthPlace],
+      ['Native place', p.nativePlace],
+      ['Lived in', Array.isArray(p.placesLived) ? p.placesLived.join(', ') : p.placesLived],
+      ['Work', p.occupation],
+      ['Gothram', p.gothram],
+    ]
+      .filter(([, v]) => v)
+      .map(([label, v]) => ({ label, raw: String(v), n: norm(v) }));
+    const words = [...new Set([...nameWords, ...fields.flatMap((f) => f.n.split(' '))])].filter(Boolean);
+    return {
+      p,
+      rel,
+      name,
+      nameN: norm(name),
+      nickN: norm(p.nickname),
+      nameWords,
+      initials: nameWords.map((w) => w[0]).join(''),
+      fields,
+      hay: [norm(name), ...fields.map((f) => f.n)].join(' '),
+      words,
+      looseWords: words.map(loose),
+    };
   });
-  if (!n) return rows.sort((a, b) => a.name.localeCompare(b.name));
+  rows.sort((a, b) => a.name.localeCompare(b.name));
+  searchCache.set(key, rows);
+  return rows;
+}
+
+/**
+ * Best first: the name starts with what was typed; then every word typed begins one of their names
+ * (any order) or the initials match ("kr" or "k r" for Kavitha Raman); then a place, relationship
+ * or other detail; then other spellings and small typos.
+ */
+function searchPeople(q, from = fromId()) {
+  const rows = searchIndex(from);
+  const n = norm(q);
+  if (!n) return rows.map((r) => ({ ...r, why: '' }));
   const words = n.split(' ');
-  const score = (r) => {
-    if (norm(r.name).startsWith(n)) return 3;
-    if (r.hay.includes(n)) return 2;
-    const hw = r.hay.split(' ');
-    if (words.every((w) => hw.some((h) => h.startsWith(w) || (w.length >= 4 && near(w, h))))) return 1;
-    return 0;
+  const flat = n.replace(/ /g, '');
+  const whyOf = (r) => {
+    const f = r.fields.find((x) => x.label && words.some((w) => x.n.split(' ').some((h) => h.startsWith(w))));
+    return f ? `${f.label}: ${f.raw}` : '';
   };
-  return rows
-    .map((r) => ({ ...r, s: score(r) }))
-    .filter((r) => r.s)
-    .sort((a, b) => b.s - a.s || a.name.localeCompare(b.name));
+  const score = (r) => {
+    if (r.nameN.startsWith(n) || (r.nickN && r.nickN.startsWith(n))) return [6, ''];
+    if (words.every((w) => r.nameWords.some((h) => h.startsWith(w)))) return [5, ''];
+    if (flat.length >= 2 && flat.length <= 4 && /^\p{L}+$/u.test(flat) && r.initials.startsWith(flat) && (words.length > 1 || flat.length === r.initials.length)) return [4, ''];
+    if ((' ' + r.hay).includes(' ' + n)) return [3, whyOf(r)]; // from the start of a word: "dad" isn't in "granddad"
+    if (words.every((w) => r.words.some((h) => h.startsWith(w)))) return [2, whyOf(r)];
+    if (
+      words.every((w) => {
+        const lw = loose(w);
+        return r.words.some((h, i) => (w.length >= 3 && r.looseWords[i].startsWith(lw)) || (w.length >= 4 && near(w, h)));
+      })
+    )
+      return [1, whyOf(r)];
+    return [0, ''];
+  };
+  const out = [];
+  for (const r of rows) {
+    const [s, why] = score(r);
+    if (s) out.push({ ...r, s, why });
+  }
+  return out.sort((a, b) => b.s - a.s || a.name.localeCompare(b.name));
 }
 
 /**
@@ -1777,7 +1879,7 @@ function makeCombo(input, listEl, { relTo, current, onPick, onEmpty, after }) {
           .map((h, i) => {
             const term = h.rel ? (L.showTamil !== false && h.rel.ta?.latin ? h.rel.ta.latin : h.rel.en) : '';
             return `<li role="option" id="${key}-hit-${i}" data-id="${esc(h.p.id)}" aria-selected="${i === active}">
-              <b>${esc(h.name)}</b><span>${esc([term, yearsLabel(h.p)].filter(Boolean).join(' · '))}</span></li>`;
+              <b>${esc(h.name)}</b><span>${esc([term, yearsLabel(h.p), h.why].filter(Boolean).join(' · '))}</span></li>`;
           })
           .join('')
       : '<li class="none">No one matches</li>';
@@ -1938,6 +2040,29 @@ function doRedo() {
   stepHistory(redo);
 }
 
+/* ---------------- the guide ---------------- */
+
+/** "How to use Vamsam". "Show me where" closes it, points at the real button, and offers a way back. */
+function showGuide(start = 0) {
+  setSetting('tutorialSeen', true);
+  openTutorial({
+    start,
+    canShow: () => !$('#shell').hidden,
+    onShow: (sel, page) => {
+      if (sel.startsWith('#panel') && L.panelClosed) setPanelClosed(false);
+      const el = document.querySelector(sel);
+      if (el) {
+        el.scrollIntoView({ block: 'nearest' });
+        el.classList.remove('tut-pulse');
+        void el.offsetWidth; // restart the animation
+        el.classList.add('tut-pulse');
+        setTimeout(() => el.classList.remove('tut-pulse'), 6200);
+      }
+      toast('It’s the part flashing red.', false, { label: 'Back to the guide', run: () => showGuide(page) });
+    },
+  });
+}
+
 /* ---------------- wiring ---------------- */
 
 $('#undo').addEventListener('click', doUndo);
@@ -1947,6 +2072,16 @@ $('#tamil-toggle').addEventListener('change', (e) => {
   renderPanelNow();
 });
 $('#tree-switch').addEventListener('click', openTrees);
+// the ✕ on the details panel: the tree takes the whole window; "‹ Details" brings the panel back
+function setPanelClosed(closed) {
+  $('#shell').classList.toggle('panel-closed', closed);
+  $('#panel-open').hidden = !closed;
+  $('#panel-x').hidden = closed;
+  if (!!L.panelClosed !== closed) setSetting('panelClosed', closed);
+  fitSoon(); // frame the family again in the new width
+}
+$('#panel-x').addEventListener('click', () => setPanelClosed(true));
+$('#panel-open').addEventListener('click', () => setPanelClosed(false));
 $('#bday-btn').addEventListener('click', openBirthdays);
 document.querySelectorAll('.tab').forEach((t) =>
   t.addEventListener('click', () => {
@@ -2010,6 +2145,7 @@ menu.addEventListener('click', async (e) => {
   if (act === 'fit') viewport.fit(ui.pos);
   if (act === 'me') centerOnMe();
   if (act === 'help') $('#help-dialog').showModal();
+  if (act === 'guide') showGuide();
   if (act === 'about') openAbout();
 });
 
@@ -2111,6 +2247,7 @@ $('#welcome-form').addEventListener('submit', (e) => {
     ui.selected = id;
     renderAll();
     requestAnimationFrame(centerOnMe);
+    if (!L.tutorialSeen) setTimeout(() => showGuide(), 500);
   });
 });
 $('#sample-btn').addEventListener('click', () =>
@@ -2124,10 +2261,12 @@ $('#sample-btn').addEventListener('click', () =>
     ui.selected = me;
     renderAll();
     fitSoon();
+    if (!L.tutorialSeen) setTimeout(() => showGuide(), 800);
   }),
 );
 $('#welcome-import').addEventListener('click', pickAndImport);
 $('#welcome-trees').addEventListener('click', openTrees);
+$('#welcome-guide').addEventListener('click', () => showGuide());
 
 // The "scroll to zoom" tip goes away once someone has moved the tree, and stays away.
 const hint = $('.hint-line');
@@ -2161,6 +2300,7 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
     autoCheckSoon();
     applyTextSize();
     if (L.hintSeen) hint.hidden = true;
+    if (L.panelClosed) setPanelClosed(true);
     statusEl.textContent = savedText;
     const startup = await api.startupFile();
     if (startup) {
@@ -2171,12 +2311,25 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
     const last = trees.find((t) => t.id === L.lastTree) || trees[0];
     if (last) await show(last.id);
     else renderAll();
+    if (last && !L.tutorialSeen && !L.tutorialOffered) {
+      setSetting('tutorialOffered', true);
+      setTimeout(() => toast('New: a step-by-step guide to Vamsam, also in ⋯ → How to use Vamsam.', false, { label: 'Open the guide', run: () => showGuide() }), 2500);
+    }
   } catch (e) {
     console.error('Could not start', e);
     renderAll();
     toast(`Couldn’t open your family tree: ${e?.message || e}`, true);
   }
 })();
+
+// a family file double-clicked while Vamsam is already open (or while it was starting)
+async function openHandedFile() {
+  const f = await api.takeOpenedFile().catch(() => null);
+  if (!f) return;
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  await safely(() => importFile(f));
+}
+Promise.resolve(api.onFileOpened(openHandedFile)).then(() => setTimeout(openHandedFile, 1500)).catch(console.error);
 
 // expose for debugging in the browser console
 window.vamsam = { S, L, tree, flush, api, importFile };

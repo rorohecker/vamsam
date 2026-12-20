@@ -1,6 +1,7 @@
 // "Add a relative" dialog. Siblings default to the same parents; every default can be changed.
 
-import { S, P, mutate, shortName, fullName, parentLinks, unionsOf, linksOfUnion, newPerson, newUnion, newLink, pruneUnions } from './model.js';
+import { S, L, P, mutate, shortName, fullName, parentLinks, unionsOf, linksOfUnion, newPerson, newUnion, newLink, pruneUnions, selfId, withRows } from './model.js';
+import { relate } from './kinship.js';
 import { esc } from './tree.js';
 import { dateInputs, readDate } from './dates.js';
 import { NAKSHATRAS, RASIS, rasisOfStar } from './astro.js';
@@ -22,6 +23,30 @@ function siblingFamily(p, shares) {
   const ids = shares?.startsWith('u:') ? S.unions[shares.slice(2)]?.partners || [] : shares?.startsWith('p:') ? [shares.slice(2)] : [];
   const ps = ids.map(P).filter((x) => x && x.family);
   return (ps.find((x) => x.gender === 'male') || ps[0])?.family || p.family || '';
+}
+
+/**
+ * What you would call the new person, worked out on a throwaway copy of the tree with them added
+ * as the form now stands (man or woman, birthday for elder/younger, which parents): "Periyappa",
+ * "Akka"... With Tamil hidden, the English word when it is one you'd call someone by ("Uncle").
+ */
+function callName(kind, personId, form) {
+  const self = selfId();
+  if (!self || !P(self)) return '';
+  const fd = new FormData(form);
+  const copy = { people: structuredClone(S.people), unions: structuredClone(S.unions), links: structuredClone(S.links) };
+  try {
+    return withRows(copy, () => {
+      const nid = build(kind, personId, fd, readDate(form, 'born'), '');
+      const r = relate(self, nid);
+      if (!r || r.en === 'You') return '';
+      if (L.showTamil !== false && r.ta?.latin) return r.ta.latin;
+      return /^(Father|Mother|Grandfather|Grandmother|Uncle|Aunt|Brother|Sister|Son|Daughter|Husband|Wife)$/.test(r.en) ? r.en : '';
+    });
+  } catch (e) {
+    console.warn('call name', e);
+    return '';
+  }
 }
 
 /** Opens the dialog; resolves with the new person's id, or null if cancelled. */
@@ -118,7 +143,7 @@ export function openAdd(dialog, kind, personId) {
         <div class="fld"><label for="a-given">Given name</label><input id="a-given" name="given" required autocomplete="off"></div>
         <div class="fld"><label for="a-middle">Middle name</label><input id="a-middle" name="middle" placeholder="Optional" autocomplete="off"></div>
         <div class="fld"><label for="a-family">Family name</label><input id="a-family" name="family" value="${esc(famDefault)}" autocomplete="off"></div>
-        <div class="fld"><label for="a-nick">Known as</label><input id="a-nick" name="nickname" placeholder="Everyday name, e.g. Ravi" autocomplete="off"></div>
+        <div class="fld"><label for="a-nick">Known as</label><input id="a-nick" name="nickname" placeholder="Everyday name, e.g. Ravi" autocomplete="off" title="Starts as what you call them; type over it to change it"></div>
         <div class="fld"><label for="a-bplace">Birthplace</label><input id="a-bplace" name="birthPlace" placeholder="Town or city" autocomplete="off"></div>
         <div class="fld"><label for="a-lives">Lives in</label><input id="a-lives" name="livesIn" placeholder="Where they live now" autocomplete="off"></div>
         <div class="wide">${dateInputs('born', '', 'Birthday', { idPrefix: 'a' })}</div>
@@ -168,6 +193,25 @@ export function openAdd(dialog, kind, personId) {
     fill();
   }
 
+  // "Known as" starts as what you'd call them, and follows the form until it is typed in
+  {
+    let typed = false;
+    const nick = form.nickname;
+    const fill = () => {
+      if (typed) return;
+      const term = callName(kind, personId, form);
+      // "Periyappa / Chithappa" (age unknown) is a hint, not a name: it waits for the birthday
+      const unsure = term.includes('/');
+      nick.value = unsure ? '' : term;
+      nick.placeholder = unsure ? term.replace(/\s*\/\s*/g, ' or ') + '?' : 'Everyday name, e.g. Ravi';
+    };
+    nick.addEventListener('input', () => (typed = nick.value.trim() !== ''));
+    form.addEventListener('change', (e) => {
+      if (e.target !== nick) fill();
+    });
+    fill();
+  }
+
   return new Promise((resolve) => {
     form.querySelector('[data-cancel]').addEventListener('click', () => dialog.close('cancel'));
     form.addEventListener('submit', (e) => {
@@ -192,7 +236,12 @@ export function openAdd(dialog, kind, personId) {
 }
 
 function apply(kind, personId, fd, born, diedOn) {
-  return mutate(() => {
+  return mutate(() => build(kind, personId, fd, born, diedOn));
+}
+
+/** Adds the person and their family links to the tree in `S` (the real one, or a copy). */
+function build(kind, personId, fd, born, diedOn) {
+  {
     const nid = newPerson({
       given: fd.get('given').trim(),
       middle: (fd.get('middle') || '').trim(),
@@ -254,5 +303,5 @@ function apply(kind, personId, fd, born, diedOn) {
       }
     }
     return nid;
-  });
+  }
 }

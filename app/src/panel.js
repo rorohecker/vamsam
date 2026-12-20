@@ -497,7 +497,7 @@ function bind(el, id, ctx) {
   el.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
     const name = shortName(P(id));
     const others = unionsOf(id).length + parentLinks(id).length;
-    if (!(await ctx.confirm(`Remove ${name} from the tree?${others ? ' Their family links will be removed too.' : ''} You can undo this with Ctrl+Z.`, `Remove ${name}`))) return;
+    if (!(await ctx.confirm(`Remove ${name} from the tree?${others ? ' Their family links will be removed too.' : ''} You can undo this with ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Z.`, `Remove ${name}`))) return;
     mutate(() => removePerson(id));
     ctx.onRemoved(id);
   });

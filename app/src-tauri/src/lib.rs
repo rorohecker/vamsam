@@ -505,10 +505,46 @@ fn import_tree_in(app: &App, path: String) -> Res<String> {
     Ok(id)
 }
 
+/// `.vamsam` files handed to the app before the page was ready to open them: the Mac sends a
+/// double-clicked file as an "opened" event, not on the command line.
+#[derive(Default)]
+struct OpenedFiles(Mutex<Vec<String>>);
+
+fn family_file_in(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter().find(|a| a.to_lowercase().ends_with(".vamsam"))
+}
+
 /// A `.vamsam` file the app was opened with (double-clicked in Explorer/Finder).
 #[tauri::command]
-fn startup_file() -> Option<String> {
-    std::env::args().skip(1).find(|a| a.to_lowercase().ends_with(".vamsam"))
+fn startup_file(opened: State<OpenedFiles>) -> Option<String> {
+    take_opened_file(opened).or_else(|| family_file_in(std::env::args().skip(1)))
+}
+
+/// The latest family file handed over while Vamsam was open (see `hand_over_file`), once.
+#[tauri::command]
+fn take_opened_file(opened: State<OpenedFiles>) -> Option<String> {
+    let mut list = opened.0.lock().ok()?;
+    let last = list.pop();
+    list.clear();
+    last
+}
+
+/// A family file double-clicked while Vamsam is already open: kept for the page if it is still
+/// starting, and sent to it straight away otherwise; the window comes to the front.
+#[cfg(desktop)]
+fn hand_over_file(handle: &tauri::AppHandle, path: String) {
+    use tauri::Emitter;
+    if let Some(o) = handle.try_state::<OpenedFiles>() {
+        if let Ok(mut list) = o.0.lock() {
+            list.push(path.clone());
+        }
+    }
+    let _ = handle.emit("open-file", ());
+    if let Some(w) = handle.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
 }
 
 /* ---------- versions ---------- */
@@ -592,7 +628,21 @@ fn fit_window(w: &tauri::WebviewWindow) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(OpenedFiles::default());
+    // one Vamsam at a time: a family file double-clicked while it is open goes to the open window
+    // (two copies writing the same trees could lose changes). Must be the first plugin.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|handle, argv, _cwd| {
+        match family_file_in(argv.into_iter().skip(1)) {
+            Some(path) => hand_over_file(handle, path),
+            None => {
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            }
+        }
+    }));
     // remembers the window's size, place and whether it was maximised
     #[cfg(desktop)]
     let builder = builder.plugin(
@@ -662,6 +712,7 @@ pub fn run() {
             get_file_media,
             copy_media,
             startup_file,
+            take_opened_file,
             list_versions,
             save_version,
             restore_version,
@@ -681,6 +732,18 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while starting Vamsam")
         .run(|handle, event| {
+            // Mac: a family file double-clicked in Finder (also the one Vamsam was started with)
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                for u in urls {
+                    if let Ok(p) = u.to_file_path() {
+                        let p = p.to_string_lossy().to_string();
+                        if p.to_lowercase().ends_with(".vamsam") {
+                            hand_over_file(handle, p);
+                        }
+                    }
+                }
+            }
             // unlocked copies of family files don't outlive the session
             if let tauri::RunEvent::Exit = event {
                 if let Some(app) = handle.try_state::<App>() {

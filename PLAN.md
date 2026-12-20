@@ -1,6 +1,6 @@
 # Family tree app: plan
 
-Working name: **Vamsam** (ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€šÃ‚ÂµÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€šÃ‚Â®ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â¯Ãƒâ€šÃ‚ÂÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â®Ãƒâ€šÃ‚Â®ÃƒÆ’Ã‚Â Ãƒâ€šÃ‚Â¯Ãƒâ€šÃ‚Â, "lineage"). It can change.
+Working name: **Vamsam** (வம்சம், "lineage"). It can change.
 Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `design/project/`)
 
 ## Decisions so far
@@ -22,9 +22,9 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 - **Permanent hidden IDs** for every person, relationship and change from day one. Merging, undo and "what changed" all depend on them.
 - **Change log** (append-only) behind autosave: unlimited undo, "show the tree as of last week", and the source of merge previews.
-- **Install guide for relatives**: unsigned apps show a warning. Windows: SmartScreen ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ "More info" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ "Run anyway". Mac: open once, then System Settings ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Privacy & Security ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ "Open Anyway". Tauri's updater uses its own free signing key, so updates still work.
+- **Install guide for relatives**: unsigned apps show a warning. Windows: SmartScreen → "More info" → "Run anyway". Mac: open once, then System Settings → Privacy & Security → "Open Anyway". Tauri's updater uses its own free signing key, so updates still work.
 - **Custom term per person**: Tamil terms vary by region and family, so any person's term can be overridden by hand.
-- **Visible privacy labels** in the person panel: "Notes ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· private, never shared", "Only the profile photo is shared".
+- **Visible privacy labels** in the person panel: "Notes · private, never shared", "Only the profile photo is shared".
 
 ## Data model
 
@@ -35,7 +35,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 ## Phases
 
-1. **MVP** ÃƒÆ’Ã‚Â¢Ãƒâ€¦Ã¢â‚¬Å“ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ (2026-12-18): data model, sumi tree canvas, add parent/child/sibling/partner, person panel, autosave to SQLite, undo/redo, relationship finder with Tamil terms, profile photos.
+1. **MVP** ✅ (2026-12-18): data model, sumi tree canvas, add parent/child/sibling/partner, person panel, autosave to SQLite, undo/redo, relationship finder with Tamil terms, profile photos.
 2. **Make it yours**: final sumi-ink styling, color legend, relationship finder (English + Tamil terms), photos.
 3. **Share**: family file export/import, merge review screen, installers and the install guide.
 4. **Connect**: Google Photos picker import, Google Drive backup, GEDCOM import/export, contacts import.
@@ -64,7 +64,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 ## Done in 0.4.0
 
-- Version number in ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹Ãƒâ€šÃ‚Â¯ ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ About & updates; auto-updater (signed with a free key, published by the Installers workflow)
+- Version number in ⋯ → About & updates; auto-updater (signed with a free key, published by the Installers workflow)
 
 ## Done in 0.5.0
 
@@ -72,7 +72,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   separate tree". New people (with how they connect), new links, changed details side by side with
   per-field Yours/Theirs, changed photos, removals in their copy, and things you removed earlier.
   Defaults come from per-field edit times (`_ft`); removals from each tree's removed list (meta `removed`).
-  A "Before a merge" version is saved and the merge is one undo step. Menu: Merge changes from a family fileÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦
+  A "Before a merge" version is saved and the merge is one undo step. Menu: Merge changes from a family file…
 - Version tolerance: files carry meta `format` (FORMAT = 2) and `shared` (who, when, app version).
   Unknown fields and values from newer apps are kept, shown read-only, and carried through merges;
   newer files open with a notice to update. Older files (no edit times / removed list) still merge.
@@ -92,7 +92,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 ## Done in 0.6.0
 
 - Photos & recordings per person: add many photos (resized to 2000 px), viewer with caption/date,
-  arrows, "use as profile photo", remove; voice files (mp3, m4a, wav, opusÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦) and in-app recording
+  arrows, "use as profile photo", remove; voice files (mp3, m4a, wav, opus…) and in-app recording
 - Stored as `media` rows (details: merge/undo like everything else) + `media_data` blobs fetched on demand;
   unused blobs are tidied when a tree opens
 - Everyday family files leave them out; "Share with photos & recordings" makes the bigger file;
@@ -100,7 +100,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 
 ## Done in 0.7.0
 
-- Window fits the screen on laptops with 125ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ150 % scaling, and remembers its size and place
+- Window fits the screen on laptops with 125–150 % scaling, and remembers its size and place
 - Children hang from the middle of the couple: sibling groups share one branch; "Check family links"
   repairs children linked to only one parent (and adding a partner asks which children are theirs)
 - Picking someone colours their parents (green), brothers & sisters (gold), children (purple) and the
@@ -211,5 +211,29 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Fixed: Enter in a dialog's text box (Rename tree, New tree, passwords) pressed Cancel; it now presses the main button.
 - Older unencrypted files still open. Older apps opening an encrypted file are told to update.
 - The tree on each computer stays unencrypted (protected by the computer login); backups as today.
+
+## Done in 0.9.1
+- "How to use Vamsam": a 10-step guide in large type for less practised users (moving around, adding people,
+  editing, saving & undo, finding & filtering, sharing, opening a file, merging). Opens once after the first
+  tree is started; always in ⋯ → How to use Vamsam and on the welcome page. "Show me where" flashes the real
+  button. Mac wording (⌘ Command, trackpad) on a Mac. People who already have a tree get a one-time offer.
+- "Known as" in the add form starts as what you call them (Periyappa, Akka…, or Uncle with Tamil hidden),
+  worked out on a copy of the tree and following gender, birthday and parents until typed over; when the
+  age is unknown ("Periyappa or Chithappa?") it's a hint instead.
+- Search: an index worked out once per change (relationships were redone on every key); names in any
+  order, initials ("kr"), Tamil script (vowel signs were being stripped), everyday words (mum, grandma,
+  cousin), other spellings (Laxmi/Lakshmi, Sendhil/Senthil), small typos; says why someone was found
+  ("Lives in: Toronto").
+- The details panel has a ✕ so the tree fills the window; "‹ Details" brings it back; remembered.
+- Family password: the dialog says plainly that anyone who has opened a family file can see it and pass it on.
+- Mac: double-clicking a family file now opens it (Finder sends an "opened" event, not a command line);
+  two-finger slide moves the tree and pinch zooms (Safari gesture events); undo hints say ⌘ not Ctrl.
+- Windows: only one Vamsam runs; a family file double-clicked while it's open goes to the open window.
+- Narrow windows (small laptop, 150 % scaling, large text): the ⋯ menu can no longer be pushed off screen.
+- PLAN.md: repaired garbled characters.
+- Names under circles that would run into each other drop a line (up to two) where there's room.
+- Zooming glides: wheel notches and + / − ease to the new size; moves draw once per frame; the ink-brush
+  filters rest while the tree moves (they made zooming judder) and return when it stops.
+- Long names in the panel heading break between words, not mid-word.
 
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

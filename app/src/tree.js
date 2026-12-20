@@ -32,6 +32,46 @@ export const REL = { parents: '#3F7A4C', siblings: '#C2841A', children: '#7B4A8E
  *        rel: { parents: Set, siblings: Set, children: Set, partners: Set } }
  * Returns nothing; writes into the layer groups inside `world`.
  */
+/** Measured name widths, by name (fonts finishing loading change them). */
+const nameWidth = new Map();
+document.fonts?.addEventListener?.('loadingdone', () => nameWidth.clear());
+const NAME_GAP = 6; // room kept between two names
+const NAME_STEP = 16; // how far a name moves down to clear its neighbour
+const NAME_LEVELS = 3; // its own line and two lower ones
+
+/**
+ * Long names under circles that stand close together would run into each other. Within each row,
+ * left to right, a name stays on its line if it clears the name before it there, else it drops
+ * to the first lower line where it fits (at most two lines down). If none has room, it takes the
+ * line whose last name ends soonest, which clashes least.
+ */
+function spreadNames(layer) {
+  const rows = new Map();
+  for (const el of layer.querySelectorAll('text.t-name')) {
+    const t = el.textContent;
+    let w = nameWidth.get(t);
+    if (w == null) {
+      w = el.getComputedTextLength(); // 0 while the tree is hidden: not kept
+      if (w > 0) nameWidth.set(t, w);
+    }
+    const x = +el.getAttribute('x');
+    const y = +el.getAttribute('y');
+    if (!rows.has(y)) rows.set(y, []);
+    rows.get(y).push({ el, y, a: x - w / 2 - NAME_GAP / 2, b: x + w / 2 + NAME_GAP / 2 });
+  }
+  for (const list of rows.values()) {
+    if (list.length < 2) continue;
+    list.sort((p, q) => p.a - q.a);
+    const end = Array(NAME_LEVELS).fill(-Infinity); // where the last name on each line ends
+    for (const it of list) {
+      let lv = end.findIndex((e) => e <= it.a);
+      if (lv < 0) lv = end.indexOf(Math.min(...end));
+      end[lv] = it.b;
+      if (lv) it.el.setAttribute('y', it.y + lv * NAME_STEP);
+    }
+  }
+}
+
 export function drawTree(world, ctx) {
   const { pos, selfId, selectedId, sides } = ctx;
   const rel = { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set(), aunts: new Set(), ...ctx.rel };
@@ -284,6 +324,7 @@ export function drawTree(world, ctx) {
   world.querySelector('#l-photos').innerHTML = photos.join('');
   world.querySelector('#l-enso').innerHTML = ensos.join('');
   world.querySelector('#l-labels').innerHTML = labels.join('');
+  spreadNames(world.querySelector('#l-labels'));
   world.querySelector('#l-seals').innerHTML = seals.join('');
   world.querySelector('#l-hits').innerHTML = hits.join('');
 }
@@ -292,7 +333,28 @@ export function drawTree(world, ctx) {
 
 export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap }) {
   const v = { tx: 0, ty: 0, k: 1 };
-  const apply = () => world.setAttribute('transform', `translate(${v.tx} ${v.ty}) scale(${v.k})`);
+  // While the tree moves, the ink-brush filters are paused (they are by far the slowest thing to
+  // draw, and redrawing them at every step made zooming judder); they come back once it rests.
+  let restTimer = 0;
+  const moving = () => {
+    if (!svg.classList.contains('is-moving')) svg.classList.add('is-moving');
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => svg.classList.remove('is-moving'), 200);
+  };
+  /** Draws the current view now (inside an animation frame). */
+  const write = () => {
+    moving();
+    world.setAttribute('transform', `translate(${v.tx} ${v.ty}) scale(${v.k})`);
+  };
+  /** Draws the current view at the next frame: many mouse events in one frame draw once. */
+  let queued = 0;
+  const apply = () => {
+    if (!queued)
+      queued = requestAnimationFrame(() => {
+        queued = 0;
+        write();
+      });
+  };
   // Sizes in the SVG's own CSS pixels. With page zoom (text size in the browser version) these
   // differ from screen pixels by `z`, so pointer positions are divided by it.
   const size = () => ({ width: svg.clientWidth, height: svg.clientHeight });
@@ -309,6 +371,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       apply();
       return;
     }
+    stopZoom();
     const from = { ...v };
     const t0 = performance.now();
     const step = (now) => {
@@ -317,38 +380,101 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       v.tx = from.tx + (tx - from.tx) * e;
       v.ty = from.ty + (ty - from.ty) * e;
       v.k = from.k + (k - from.k) * e;
-      apply();
+      write();
       if (t < 1) anim = requestAnimationFrame(step);
     };
     anim = requestAnimationFrame(step);
   };
 
-  const zoomAt = (factor, cx, cy) => {
-    const k = Math.min(2.5, Math.max(0.25, v.k * factor));
+  const clampK = (k) => Math.min(2.5, Math.max(0.25, k));
+  const zoomAt = (factor, cx, cy, now = false) => {
+    const k = clampK(v.k * factor);
     const f = k / v.k;
     v.tx = cx - (cx - v.tx) * f;
     v.ty = cy - (cy - v.ty) * f;
     v.k = k;
-    apply();
+    now ? write() : apply();
   };
 
+  // Mouse-wheel notches and the + / − buttons glide to the new size over a few frames (each
+  // notch adds to where it's heading) instead of jumping a whole step at once.
+  let goal = null; // { k, x, y }: the size heading for, and the point that stays put
+  let glide = 0;
+  let glideAt = 0; // when the last glide frame was drawn
+  const stopZoom = () => {
+    cancelAnimationFrame(glide);
+    glide = 0;
+    glideAt = 0;
+    goal = null;
+  };
+  const glideStep = (now) => {
+    glide = 0;
+    if (!goal) return;
+    // the same speed however fast frames come: about 70% of the way every 50 ms
+    const dt = Math.min(250, Math.max(1, now - (glideAt || now - 16.7)));
+    glideAt = now;
+    const f = goal.k / v.k;
+    const done = Math.abs(f - 1) < 0.003;
+    zoomAt(done ? f : Math.pow(f, 1 - Math.pow(0.3, dt / 50)), goal.x, goal.y, true);
+    if (done) (goal = null), (glideAt = 0);
+    else glide = requestAnimationFrame(glideStep);
+  };
+  const smoothZoom = (factor, cx, cy) => {
+    cancelAnimationFrame(anim);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return zoomAt(factor, cx, cy);
+    goal = { k: clampK((goal ? goal.k : v.k) * factor), x: cx, y: cy };
+    if (!glide) glide = requestAnimationFrame(glideStep);
+  };
+
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   svg.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
       const { r, z } = screen();
-      if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(Math.exp(-e.deltaY * 0.0015), (e.clientX - r.left) / z, (e.clientY - r.top) / z);
+      // pinching a trackpad arrives as a wheel with Ctrl held. On a Mac a two-finger slide moves the
+      // tree, as in Maps; elsewhere the mouse wheel zooms and a sideways scroll moves it
+      const x = (e.clientX - r.left) / z;
+      const y = (e.clientY - r.top) / z;
+      // lines or pages (some mice) are turned into pixels
+      const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+      if (e.ctrlKey) {
+        // a trackpad pinch: already smooth, so it follows the fingers directly
+        stopZoom();
+        cancelAnimationFrame(anim);
+        zoomAt(Math.exp(-dy * (MAC ? 0.01 : 0.006)), x, y);
+      } else if (!MAC && Math.abs(dy) >= Math.abs(e.deltaX)) smoothZoom(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.0015), x, y);
       else {
+        stopZoom();
+        cancelAnimationFrame(anim);
         v.tx -= e.deltaX / z;
+        if (MAC) v.ty -= e.deltaY / z;
         apply();
       }
     },
     { passive: false },
   );
+  // the Mac app runs on Safari's engine, which reports a trackpad pinch as gesture events
+  let pinch = 1;
+  svg.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    pinch = 1;
+  });
+  svg.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    stopZoom();
+    cancelAnimationFrame(anim);
+    const { r, z } = screen();
+    zoomAt(e.scale / pinch, (e.clientX - r.left) / z, (e.clientY - r.top) / z);
+    pinch = e.scale;
+  });
+  svg.addEventListener('gestureend', (e) => e.preventDefault());
 
   let drag = null;
   svg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    stopZoom();
+    cancelAnimationFrame(anim);
     drag = { x: e.clientX, y: e.clientY, tx: v.tx, ty: v.ty, z: screen().z, moved: false, target: e.target };
     svg.setPointerCapture(e.pointerId);
   });
@@ -398,6 +524,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       const tx = r.width / 2 - x * k;
       const ty = r.height / 2 - y * k;
       if (instant) {
+        stopZoom();
         Object.assign(v, { tx, ty, k });
         apply();
       } else animateTo(tx, ty, k);
@@ -423,7 +550,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     },
     zoom(f) {
       const r = size();
-      zoomAt(f, r.width / 2, r.height / 2);
+      smoothZoom(f, r.width / 2, r.height / 2);
     },
     get k() {
       return v.k;

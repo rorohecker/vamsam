@@ -105,6 +105,9 @@ const desktop = {
   },
   importPath: (path) => inv('import_tree', { path }),
   startupFile: () => inv('startup_file'),
+  takeOpenedFile: () => inv('take_opened_file'),
+  /** `fn()` runs when a family file is double-clicked while Vamsam is open. */
+  onFileOpened: (fn) => T.event.listen('open-file', () => fn()),
   listVersions: () => inv('list_versions'),
   saveVersion: (kind) => inv('save_version', { kind: kind || null }),
   restoreVersion: (version) => inv('restore_version', { version }),
@@ -276,6 +279,8 @@ const web = {
   async startupFile() {
     return null;
   },
+  takeOpenedFile: async () => null,
+  onFileOpened: async () => {},
   // in the browser preview, media lives in localStorage as data URLs (fine for small tests)
   async putMedia(id, mime, bytes) {
     const w = readAll();

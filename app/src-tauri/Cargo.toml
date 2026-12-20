@@ -1,6 +1,6 @@
 [package]
 name = "vamsam"
-version = "0.9.0"
+version = "0.9.1"
 license = "MIT"
 description = "A local-first family tree"
 edition = "2021"
@@ -27,6 +27,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
 # the family password is kept in the computer's own safe store (Credential Manager / Keychain)
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 

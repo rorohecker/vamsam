@@ -80,6 +80,7 @@
         </div>
         <button data-menu="fit">Show the whole family</button>
         <button data-menu="me">Go to me</button>
+        <button data-menu="guide"><span>How to use Vamsam</span><small class="menu-sub">step-by-step guide</small></button>
         <button data-menu="help">Keyboard shortcuts</button>
         <hr>
         <button data-menu="about">About &amp; updates <span class="menu-ver" id="menu-ver"></span></button>
@@ -160,6 +161,8 @@
   </main>
 
   <aside class="panel" id="panel" aria-label="Selected person"></aside>
+  <button type="button" class="panel-x" id="panel-x" aria-label="Close the details panel" title="Close the details, so the tree fills the window">✕</button>
+  <button type="button" class="panel-open" id="panel-open" aria-label="Show the details panel" title="Show the details of whoever is picked" hidden>‹ Details</button>
 </div>
 
 <section id="welcome" class="welcome" hidden>
@@ -187,6 +190,7 @@
     <div class="welcome-more">
       <button type="button" class="text-btn" id="welcome-import">Open a family file someone sent you</button>
       <button type="button" class="text-btn" id="welcome-trees" hidden>Back to your family trees</button>
+      <button type="button" class="text-btn" id="welcome-guide">How does Vamsam work?</button>
     </div>
     <p class="fine">Everything stays on this computer and saves as you go.</p>
   </div>
@@ -211,13 +215,13 @@
       <dt><kbd>P</kbd> <kbd>C</kbd> <kbd>S</kbd> <kbd>R</kbd></dt><dd>Add a parent, child, sibling or partner to the selected person</dd>
       <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move to the nearest person in that direction</dd>
       <dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Find someone</dd>
-      <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo (<kbd>Ctrl</kbd> <kbd>Y</kbd> to redo)</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> to redo)</dd>
       <dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Your family trees</dd>
       <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Text size</dd>
-      <dt><kbd>Home</kbd></dt><dd>Go to me</dd>
+      <dt><kbd>Home</kbd></dt><dd>Go to me (on a Mac laptop: <kbd>fn</kbd> <kbd>←</kbd>)</dd>
       <dt><kbd>Esc</kbd></dt><dd>Pick yourself again, keeping the tree where it is</dd>
     </dl>
-    <p class="fine">On a Mac, use <kbd>⌘</kbd> instead of Ctrl.</p>
+    <p class="fine">On a Mac, use <kbd>⌘</kbd> Command instead of Ctrl. A step-by-step guide is in ⋯ → How to use Vamsam.</p>
     <div class="actions"><button class="btn primary" value="ok">Done</button></div>
   </form>
 </dialog>

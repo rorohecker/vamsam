@@ -109,7 +109,7 @@ kbd { font: 500 11px var(--gothic); color: var(--muted); border: 1px solid var(-
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .avatar:hover { box-shadow: 0 0 0 4px var(--paper-3); }
 .p-title { min-width: 0; }
-.p-title h2 { margin: 0; font: 700 24px/1.2 var(--mincho); overflow-wrap: anywhere; }
+.p-title h2 { margin: 0; font: 700 24px/1.2 var(--mincho); overflow-wrap: break-word; hyphens: auto; } /* breaks between words; inside one only if it can't fit at all */
 .sub { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 .status-chip { display: inline-block; margin: 8px 0 0; padding: 1px 9px; border: 1px solid var(--line); border-radius: 10px; font-size: 11px; letter-spacing: .04em; color: var(--ink-2); background: var(--paper); }
 
@@ -615,3 +615,92 @@ body.frameless:has(#shell:not([hidden])) .win-drag { display: none; }
 .link-x { background: none; border: 0; color: var(--paper); cursor: pointer; font-size: 15px; opacity: .7; padding: 4px 8px; }
 .link-x:hover { opacity: 1; }
 .branch-tag { font: 500 11px var(--gothic); color: var(--ink-2); border: 1px solid var(--line); padding: 1px 6px; border-radius: 2px; margin-left: 8px; vertical-align: 2px; white-space: nowrap; }
+
+/* ---------- "How to use Vamsam" guide: large type and big buttons for less practised hands ---------- */
+.dlg.tut { width: min(860px, 94vw); padding: 22px 32px 26px; }
+.tut-top { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
+.tut-step { font: 500 14px var(--gothic); color: var(--muted); white-space: nowrap; }
+.tut-dots-bar { display: flex; gap: 6px; flex: 1; }
+.tut-dots-bar i { flex: 1; max-width: 40px; height: 5px; border-radius: 3px; background: var(--line); }
+.tut-dots-bar i.done { background: var(--ink-2); }
+.tut-dots-bar i.on { background: var(--seal); }
+.tut-x { background: none; border: 1px solid transparent; font-size: 20px; width: 44px; height: 44px; cursor: pointer; color: var(--ink); border-radius: 2px; }
+.tut-x:hover { border-color: var(--line); background: var(--paper-3); }
+.dlg.tut h2 { font-size: 30px; margin-bottom: 16px; }
+.tut-body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 760px) { .tut-body { grid-template-columns: 1fr; } }
+.tut-text { font: 400 18px/1.6 var(--gothic); color: var(--ink); }
+.dlg.tut .tut-text p { font: inherit; margin: 0 0 14px; }
+.tut-text ol { margin: 0 0 14px; padding-left: 26px; }
+.tut-text li { margin-bottom: 10px; padding-left: 4px; }
+.tut-text b { font-weight: 700; }
+.dlg.tut .tut-note { background: var(--paper); border-left: 4px solid var(--seal); padding: 10px 14px; font-size: 16px; }
+.tut-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 22px; flex-wrap: wrap; }
+.tut-actions .btn { height: 52px; min-width: 120px; padding: 0 22px; font-size: 17px; }
+.tut-actions .btn[data-t=back] { margin-right: auto; }
+/* the little pictures of the real buttons */
+.tut-art { position: sticky; top: 0; }
+.tut-mock { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 16px; font: 500 15px var(--mincho); color: var(--ink); display: grid; gap: 10px; }
+.tut-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tut-row.end { justify-content: flex-end; }
+.tut-sq { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--ink); background: var(--paper-2); font-size: 22px; border-radius: 2px; }
+.tut-cap, .tut-small { font: 400 14px/1.4 var(--gothic); color: var(--muted); margin: 0; }
+.tut-big { font: 700 18px var(--mincho); margin: 0; }
+.tut-btn { display: inline-grid; place-items: center; height: 42px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 2px; font: 500 15px var(--gothic); background: var(--paper-2); }
+.tut-btn.dark { background: var(--ink); color: var(--paper); }
+.tut-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tut-field { display: grid; gap: 2px; border-bottom: 1px solid var(--ink); padding-bottom: 4px; }
+.tut-field span { font: 400 13px var(--gothic); color: var(--muted); }
+.tut-caret { display: inline-block; width: 2px; height: 1em; background: var(--seal); margin-left: 2px; vertical-align: -2px; animation: tut-blink 1s steps(1) infinite; }
+@keyframes tut-blink { 50% { opacity: 0; } }
+.tut-status { font: 400 14px var(--gothic); color: var(--muted); border: 1px dashed var(--line); padding: 8px 12px; }
+.tut-menu { position: relative; }
+.tut-dots { font-size: 26px; line-height: 1; justify-self: end; border: 1px solid var(--ink); padding: 2px 10px 8px; border-radius: 2px; }
+.tut-menu ul { list-style: none; margin: 0; padding: 4px 0; border: 1px solid var(--ink); background: var(--paper-2); }
+.tut-menu li { padding: 8px 14px; }
+.tut-menu li.on { background: var(--paper-3); box-shadow: inset 4px 0 0 var(--seal); font-weight: 700; }
+.tut-search { border-bottom: 1px solid var(--ink); padding: 6px 4px; color: var(--muted); }
+.tut-pills, .tut-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tut-pills span { border: 1px solid var(--ink); padding: 6px 12px; border-radius: 16px; font-size: 14px; }
+.tut-pills span.on { background: var(--ink); color: var(--paper); }
+.tut-tabs span { padding: 4px 2px; margin-right: 10px; color: var(--muted); border-bottom: 3px solid transparent; }
+.tut-tabs span.on { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
+.tut-flow { grid-template-columns: auto 1fr; align-items: center; }
+.tut-file { border: 1px solid var(--ink); background: var(--paper-2); padding: 10px 12px; border-radius: 2px; white-space: nowrap; }
+.tut-arrow { font: 400 14px/1.4 var(--gothic); color: var(--ink-2); }
+.tut-table { border-collapse: collapse; font: 400 14px var(--gothic); width: 100%; }
+.tut-table th, .tut-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.tut-table th { font-weight: 700; }
+.tut-checks p { margin: 0; font: 400 15px/1.5 var(--gothic); }
+/* "Show me where": the real button pulses red for a few seconds */
+.tut-pulse { animation: tut-pulse 1.2s ease-in-out 5; }
+@keyframes tut-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(184 50 30 / 0); outline: 3px solid rgb(184 50 30 / .9); outline-offset: 3px; } 50% { box-shadow: 0 0 0 10px rgb(184 50 30 / .25); outline: 3px solid rgb(184 50 30 / .4); outline-offset: 6px; } }
+.menu-sub { font: 400 11px var(--gothic); color: var(--muted); }
+
+/* Very narrow windows (a small laptop at 150 % scaling with large text): the ⋯ menu must never be
+   pushed off the right edge. "How is … related to" goes (the Search box over the tree and the
+   panel's relationship line cover it), and the tools hug the right. */
+@media (max-width: 820px) {
+  .finder { display: none; }
+  .tools { margin-left: auto; }
+  .tree-switch { max-width: 150px; }
+  .topbar { gap: 10px; padding: 0 12px; }
+}
+@media (max-width: 640px) {
+  #redo { display: none; }
+  .views { gap: 6px; }
+  .tab { font-size: 12px; }
+}
+
+/* ---------- closing the details panel: the tree fills the window ---------- */
+.panel-x { position: absolute; top: 72px; right: 10px; z-index: 6; width: 40px; height: 40px; display: grid; place-items: center; background: var(--paper-2); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; font-size: 17px; color: var(--ink); }
+.panel-x:hover { border-color: var(--ink); background: var(--paper-3); }
+.p-head { padding-right: 40px; }
+.panel-open { position: absolute; top: 120px; right: 0; z-index: 6; height: 44px; padding: 0 14px 0 12px; background: var(--ink); color: var(--paper); border: 0; border-radius: 2px 0 0 2px; cursor: pointer; font: 500 14px var(--mincho); box-shadow: 0 6px 18px rgb(30 27 23 / .18); }
+.panel-open:hover { background: #000; }
+.shell.panel-closed { grid-template-columns: minmax(0, 1fr) 0; }
+.shell.panel-closed .panel { display: none; }
+@media (max-height: 680px) { .panel-x { top: 62px; } }
+
+/* while the tree pans or zooms, the ink filters rest (see makeViewport in tree.js) */
+#tree.is-moving #world g { filter: none !important; }
