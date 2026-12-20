@@ -236,4 +236,15 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   filters rest while the tree moves (they made zooming judder) and return when it stops.
 - Long names in the panel heading break between words, not mid-word.
 
+## Done in 0.9.2
+- Merge fix: a one-side family file could cut someone loose. Brothers & sisters whose parents aren't in
+  the tree hang from a parentless couple; a copy holding only one of them tidied that couple away and
+  listed it as removed, and merging back removed it for everyone (e.g. dad's sister, on a Mum's-side file).
+  Now such removals aren't offered when your tree has people under that couple their copy never had, and
+  one-side files and side copies leave out branches the copy would only tidy away (JS filterRows, Rust keep_only).
+- Merge review, new person → "Already in your tree?": for two families who married into each other more
+  than once and each have the same people. Likely matches (same names, birth year) are suggested and
+  starred, never chosen for you. Their marriages, parents and children join your person; a couple of theirs
+  between two people you already have as a couple is that couple.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

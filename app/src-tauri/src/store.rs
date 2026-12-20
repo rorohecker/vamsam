@@ -133,6 +133,7 @@ pub fn write_meta(conn: &Connection, id: &str, v: &serde_json::Value) -> Res<()>
 
 /// Keeps only the people in `ids`, with the couples, links, photos and recordings among them.
 /// Nothing goes on the removed list: people simply left out of a copy are not "removed".
+/// Parentless or single-parent branches left with too few people go too (see below).
 pub fn keep_only(conn: &Connection, ids: &[String]) -> Res<()> {
     conn.execute_batch("DROP TABLE IF EXISTS temp.keep; CREATE TEMP TABLE keep (id TEXT PRIMARY KEY);").map_err(e)?;
     {
@@ -148,8 +149,15 @@ pub fn keep_only(conn: &Connection, ids: &[String]) -> Res<()> {
              WHERE COALESCE(j.value, '') NOT IN (SELECT id FROM temp.keep));
          DELETE FROM links WHERE COALESCE(json_extract(data, '$.child'), '') NOT IN (SELECT id FROM temp.keep)
              OR COALESCE(json_extract(data, '$.union'), '') NOT IN (SELECT id FROM unions);
-         DELETE FROM unions WHERE COALESCE(json_array_length(data, '$.partners'), 0) = 0
-             AND id NOT IN (SELECT json_extract(data, '$.union') FROM links WHERE json_extract(data, '$.union') IS NOT NULL);
+         -- what the copy would tidy away (and then list as removed, which a merge back would
+         -- apply to the whole family) goes now: a parentless couple joining fewer than two
+         -- brothers & sisters, and a single parent none of whose children came along
+         DELETE FROM unions WHERE
+             (COALESCE(json_array_length(data, '$.partners'), 0) = 0
+              AND (SELECT COUNT(*) FROM links l WHERE json_extract(l.data, '$.union') = unions.id) < 2)
+          OR (COALESCE(json_array_length(data, '$.partners'), 0) = 1
+              AND NOT EXISTS (SELECT 1 FROM links l WHERE json_extract(l.data, '$.union') = unions.id));
+         DELETE FROM links WHERE COALESCE(json_extract(data, '$.union'), '') NOT IN (SELECT id FROM unions);
          DELETE FROM photos WHERE id NOT IN (SELECT id FROM temp.keep);
          DELETE FROM media WHERE COALESCE(json_extract(data, '$.person'), '') NOT IN (SELECT id FROM temp.keep);
          DELETE FROM media_data WHERE id NOT IN (SELECT id FROM media);
@@ -690,27 +698,30 @@ mod tests {
         let s = Store::new(root.clone()).unwrap();
         let id = s.create_tree("Raman family").unwrap();
         let c = open_db(&s.tree_db(&id)).unwrap();
-        // dad + mum (u1) with child me; mum's parents (u2); a parentless pair of siblings (u3, no partners)
-        for p in ["dad", "mum", "me", "gran", "gramps", "sib1", "sib2"] {
+        // dad + mum (u1) with child me; mum's parents (u2); dad and his sister, whose parents aren't
+        // in the tree (u3, no partners); a parentless pair who both come along (u5)
+        for p in ["dad", "mum", "me", "gran", "gramps", "aunt", "sib1", "sib2"] {
             put(&c, "people", p, &format!(r#"{{"id":"{p}"}}"#));
         }
         put(&c, "unions", "u1", r#"{"id":"u1","partners":["dad","mum"]}"#);
         put(&c, "unions", "u2", r#"{"id":"u2","partners":["gran","gramps"]}"#);
         put(&c, "unions", "u3", r#"{"id":"u3","partners":[]}"#);
-        put(&c, "unions", "u4", r#"{"id":"u4","partners":[]}"#);
+        put(&c, "unions", "u5", r#"{"id":"u5","partners":[]}"#);
         put(&c, "links", "l1", r#"{"id":"l1","child":"me","union":"u1"}"#);
         put(&c, "links", "l2", r#"{"id":"l2","child":"mum","union":"u2"}"#);
-        put(&c, "links", "l3", r#"{"id":"l3","child":"sib1","union":"u3"}"#);
-        put(&c, "links", "l4", r#"{"id":"l4","child":"sib2","union":"u4"}"#);
+        put(&c, "links", "l3", r#"{"id":"l3","child":"dad","union":"u3"}"#);
+        put(&c, "links", "l4", r#"{"id":"l4","child":"aunt","union":"u3"}"#);
+        put(&c, "links", "l5", r#"{"id":"l5","child":"sib1","union":"u5"}"#);
+        put(&c, "links", "l6", r#"{"id":"l6","child":"sib2","union":"u5"}"#);
         put(&c, "photos", "gran", "data:x");
         put(&c, "media", "m1", r#"{"id":"m1","person":"gran"}"#);
         put(&c, "media", "m2", r#"{"id":"m2","person":"dad"}"#);
         put(&c, "meta", "removed", r#"{"people":{"old":1}}"#);
-        let keep: Vec<String> = ["dad", "mum", "me", "sib1"].iter().map(|x| x.to_string()).collect();
+        let keep: Vec<String> = ["dad", "mum", "me", "sib1", "sib2"].iter().map(|x| x.to_string()).collect();
         let b = s.branch_tree(&c, "Raman family (Dad's side)", &keep, &serde_json::json!({ "main": id, "of": "me", "side": "dad" })).unwrap();
         let info = s.info(&b).unwrap();
         assert_eq!(info.uid, s.info(&id).unwrap().uid, "a side copy is the same family");
-        assert_eq!(info.people, 4);
+        assert_eq!(info.people, 5);
         assert_eq!(info.branch.unwrap()["side"], "dad");
         let rows = Store::read_file(&s.tree_db(&b)).unwrap();
         let ids = |t: &str| {
@@ -718,8 +729,10 @@ mod tests {
             v.sort();
             v
         };
-        assert_eq!(ids("unions"), ["u1", "u3"]);
-        assert_eq!(ids("links"), ["l1", "l3"]);
+        // u3 would hold dad alone: the copy would tidy it away and list it as removed, which merged
+        // back would cut the aunt loose. So it doesn't travel; u5 still joins both siblings.
+        assert_eq!(ids("unions"), ["u1", "u5"]);
+        assert_eq!(ids("links"), ["l1", "l5", "l6"]);
         assert!(ids("photos").is_empty());
         assert_eq!(ids("media"), ["m2"]);
         assert!(rows["meta"].iter().any(|r| r.0 == "removed" && r.1.contains("old")), "nobody left out is marked removed");
@@ -727,7 +740,8 @@ mod tests {
         let f = root.join("dad.vamsam");
         Store::export_part(&c, &f, true, false, None, Some(&keep)).unwrap();
         let rows = Store::read_file(&f).unwrap();
-        assert_eq!(rows["people"].len(), 4);
+        assert_eq!(rows["people"].len(), 5);
+        assert!(!rows["unions"].iter().any(|r| r.0 == "u3"));
         assert!(!rows["meta"].iter().any(|r| r.0 == "branch" || r.0 == "lock"));
         // a duplicate is not a side copy
         let cb = open_db(&s.tree_db(&b)).unwrap();

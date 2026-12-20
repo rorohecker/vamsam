@@ -266,10 +266,20 @@ export function planMerge(theirs) {
   }
 
   /* things their copy removed that you still have */
+  // A copy that held only part of the family (one side) may have tidied away a branch it saw only
+  // part of: brothers & sisters whose parents aren't in the tree hang from a parentless couple, and
+  // with just one of them in the copy, that couple was dropped there (so was a single parent whose
+  // children were all left out). Such a removal says nothing
+  // about the rest of the family, so it isn't offered: it would cut the others loose.
+  const unseenChild = (uid) => Object.values(S.links).some((l) => l.union === uid && S.people[l.child] && !T.people[l.child]);
+  const halfSeen = (table, mine) =>
+    (table === 'unions' && (mine.partners || []).length < 2 && unseenChild(mine.id)) ||
+    (table === 'links' && S.unions[mine.union] && !(S.unions[mine.union].partners || []).length && unseenChild(mine.union));
   for (const table of ['people', 'unions', 'links', 'media']) {
     for (const [id, when] of Object.entries(theirRemoved[table] || {})) {
       const mine = S[table][id];
       if (!mine || T[table][id]) continue;
+      if (halfSeen(table, { id, ...mine })) continue;
       // a plain family file has no media at all; only a media file that dropped one counts
       if (table === 'media' && !Object.keys(T.media).length) continue;
       const title =
@@ -343,17 +353,85 @@ function describeNew(id, T) {
   return bits.join(' · ') || 'Not linked to anyone yet';
 }
 
+/* ---------------- the same person in both trees ---------------- */
+// Two families that married into each other twice each have their own copy of the same people.
+// A new person in their file can be marked as someone already in your tree: they aren't added
+// again, and their marriages, parents and children join the person you have.
+
+const plain = (v) =>
+  String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0B80-\u0BFF]+/g, ' ')
+    .trim();
+const yearOf = (d) => /(\d{4})/.exec(String(d || ''))?.[1] || '';
+
+/**
+ * People in your tree who could be this new person of theirs, likeliest first: { id, likely }.
+ * `likely` when the given name and family (or birth) name match, and birth years don't disagree.
+ */
+export function sameCandidates(theirId, T) {
+  const t = T.people[theirId] || {};
+  const tg = plain(t.given);
+  const tf = new Set([plain(t.family), plain(t.birthName)].filter(Boolean));
+  const ty = yearOf(t.born);
+  const out = [];
+  for (const p of Object.values(S.people)) {
+    if (T.people[p.id]) continue; // already matched by id
+    let score = 0;
+    if (tg && plain(p.given) === tg) score += 2;
+    else if (tg && (plain(p.nickname) === tg || plain(p.given).startsWith(tg) || tg.startsWith(plain(p.given) || '~'))) score += 1;
+    if ([plain(p.family), plain(p.birthName)].some((x) => x && tf.has(x))) score += 1;
+    const py = yearOf(p.born);
+    if (ty && py) score += ty === py ? 1 : -2;
+    if (t.gender && p.gender && t.gender !== p.gender) score -= 3;
+    out.push({ id: p.id, score, likely: score >= 3 });
+  }
+  return out.sort((a, b) => b.score - a.score || fullName(S.people[a.id]).localeCompare(fullName(S.people[b.id])));
+}
+
+/** Their rows with each aliased person's id swapped for yours (and couples you already have reused). */
+function withAliases(T, alias) {
+  const id = (x) => alias.get(x) || x;
+  const out = { ...T, unions: {}, links: {}, media: {}, photos: { ...T.photos } };
+  // a couple of theirs between people you already have as a couple is that couple
+  const key = (ps) => [...new Set(ps)].sort().join('+');
+  const mineByPartners = new Map(Object.values(S.unions).filter((u) => (u.partners || []).length).map((u) => [key(u.partners), u.id]));
+  const unionAlias = new Map();
+  for (const [uid, u] of Object.entries(T.unions)) {
+    const partners = [...new Set((u.partners || []).map(id))];
+    const same = partners.length && mineByPartners.get(key(partners));
+    if (same && !S.unions[uid]) unionAlias.set(uid, same);
+    else out.unions[uid] = { ...u, partners };
+  }
+  const have = new Set(Object.values(S.links).map((l) => `${l.child}>${l.union}`));
+  for (const [lid, l] of Object.entries(T.links)) {
+    const m = { ...l, child: id(l.child), union: unionAlias.get(l.union) || l.union };
+    if (!S.links[lid] && have.has(`${m.child}>${m.union}`)) continue; // you already have that link
+    out.links[lid] = m;
+  }
+  for (const [mid, m] of Object.entries(T.media)) out.media[mid] = { ...m, person: id(m.person) };
+  for (const [from, to] of alias) if (T.photos[from] && !S.photos[to]) out.photos[to] = T.photos[from];
+  return out;
+}
+
 /* ---------------- applying the chosen changes ---------------- */
 
 /** Applies the items that are switched on. Call inside `mutate`. Returns what happened. */
 export function applyMerge(plan) {
-  const T = plan.theirs;
   const on = plan.items.filter((i) => i.on);
-  const done = { added: 0, changed: 0, removed: 0 };
+  // new people of theirs marked as someone you already have
+  const alias = new Map(on.filter((i) => i.kind === 'add' && i.table === 'people' && i.same && S.people[i.same]).map((i) => [i.id, i.same]));
+  const T = alias.size ? withAliases(plan.theirs, alias) : plan.theirs;
+  const done = { added: 0, changed: 0, removed: 0, joined: 0 };
   const bringBack = new Set();
 
   for (const it of on) {
-    if (it.kind === 'add' && it.table === 'people') {
+    if (alias.has(it.id) && it.table === 'people') {
+      bringBack.add(alias.get(it.id)); // their family links come along, to your person
+      done.joined++;
+    } else if (it.kind === 'add' && it.table === 'people') {
       S.people[it.id] = structuredClone(T.people[it.id]);
       if (T.photos[it.id]) S.photos[it.id] = T.photos[it.id];
       done.added++;
@@ -363,6 +441,7 @@ export function applyMerge(plan) {
       bringBack.add(it.id);
       done.added++;
     } else if (it.kind === 'add') {
+      if (!T[it.table][it.id]) continue; // a couple or link that turned out to be one you have
       S[it.table][it.id] = structuredClone(T[it.table][it.id]);
       done.added++;
     } else if (it.kind === 'change') {

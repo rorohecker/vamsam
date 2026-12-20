@@ -4,7 +4,7 @@ import {
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
   loneParentFixes, applyParentFixes, familySide, fatherMother, withRows,
 } from './model.js';
-import { planMerge, applyMerge, show as showValue } from './merge.js';
+import { planMerge, applyMerge, sameCandidates, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
 import { computeLayout } from './layout.js';
 import { drawTree, makeViewport, esc, REL } from './tree.js';
@@ -619,9 +619,27 @@ async function reviewMerge(rows, source, opts = {}) {
         ${it.mediaKind === 'photo' ? `<img class="m-thumb sq" data-file-media="${esc(it.id)}" alt="">` : '<span class="m-thumb none rec">▶</span>'}
         <span class="m-text">${tag}<b>${esc(it.title)}</b><span>${esc(it.detail || '')}</span></span>
         ${it.mediaKind === 'audio' ? `<button type="button" class="text-btn" data-listen="${esc(it.id)}">Listen</button>` : ''}</label></li>`;
+    const newPerson = it.kind === 'add' && it.table === 'people';
     return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
-      ${it.kind === 'add' && it.table === 'people' ? thumb(it.photo, '') : ''}
-      <span class="m-text">${tag}<b>${esc(it.title)}</b>${it.years ? `<span>${esc(it.years)}</span>` : ''}<span>${esc(it.detail || '')}</span></span></label></li>`;
+      ${newPerson ? thumb(it.photo, '') : ''}
+      <span class="m-text">${tag}<b>${esc(it.title)}</b>${it.years ? `<span>${esc(it.years)}</span>` : ''}<span>${esc(it.detail || '')}</span>
+      ${it.same && P(it.same) ? `<span class="m-joins">Joins ${esc(fullName(P(it.same)))} in your tree: not added twice</span>` : ''}</span></label>
+      ${newPerson ? sameHtml(it, i) : ''}</li>`;
+  };
+
+  /**
+   * "Already in your tree?": for two families who married into each other more than once, each
+   * with their own copy of the same people. Likely matches come first, marked with a star.
+   */
+  const sameHtml = (it, i) => {
+    const list = (it.cands ||= sameCandidates(it.id, plan.theirs));
+    const hint = list.find((c) => c.likely);
+    return `<details class="m-same"${it.same || hint ? ' open' : ''}><summary>${hint && !it.same ? `Already in your tree? Maybe ${esc(fullName(P(hint.id)))}` : 'Already in your tree?'}</summary>
+      <label>Same person as <select data-same="${i}">
+        <option value="">No, someone new</option>
+        ${list.map((c) => `<option value="${esc(c.id)}"${c.id === it.same ? ' selected' : ''}>${c.likely ? '★ ' : ''}${esc(fullName(P(c.id)))}${yearsLabel(P(c.id)) ? ` · ${esc(yearsLabel(P(c.id)))}` : ''}</option>`).join('')}
+      </select></label>
+      <p class="fine">Their marriages, parents and children join that person instead of a second copy of them.</p></details>`;
   };
 
   /** Everyone the file has something about, by name; the rest ("Others") last. */
@@ -733,6 +751,13 @@ async function reviewMerge(rows, source, opts = {}) {
       });
     }
     if (t.dataset.on !== undefined) plan.items[+t.dataset.on].on = t.checked;
+    if (t.dataset.same !== undefined) {
+      const it = plan.items[+t.dataset.same];
+      it.same = t.value;
+      if (t.value) it.on = true; // joining them means taking their links
+      draw();
+      return;
+    }
     if (t.dataset.j !== undefined) plan.items[+t.dataset.i].fields[+t.dataset.j].pick = t.value;
     refreshCount();
     syncPeople();
@@ -774,7 +799,7 @@ async function reviewMerge(rows, source, opts = {}) {
     if (!opts.local) await api.adoptFileLock(source).catch(() => {}); // a newer family password travels with the file
     renderAll();
     fitSoon();
-    const parts = [done.added && `${done.added} added`, done.changed && `${done.changed} updated`, done.removed && `${done.removed} removed`].filter(Boolean);
+    const parts = [done.added && `${done.added} added`, done.joined && `${plural(done.joined, 'person', 'people')} joined to who you had`, done.changed && `${done.changed} updated`, done.removed && `${done.removed} removed`].filter(Boolean);
     if (opts.local) toast(`Brought in: ${parts.join(', ') || 'no changes'}. ${MOD}+Z undoes it.`);
     else toast(`Merged: ${parts.join(', ') || 'no changes'}. ${MOD}+Z undoes it.`, false, { label: 'Share back', run: openShare });
     checkLinked();
@@ -2332,4 +2357,4 @@ async function openHandedFile() {
 Promise.resolve(api.onFileOpened(openHandedFile)).then(() => setTimeout(openHandedFile, 1500)).catch(console.error);
 
 // expose for debugging in the browser console
-window.vamsam = { S, L, tree, flush, api, importFile };
+window.vamsam = { S, L, tree, flush, api, importFile, reviewMerge };

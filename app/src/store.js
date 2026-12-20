@@ -22,8 +22,16 @@ export function filterRows(rows, keep) {
     if (ps.every((x) => keep.has(x))) out.unions[id] = u;
   }
   for (const [id, l] of Object.entries(rows.links || {})) if (keep.has(l.child) && out.unions[l.union]) out.links[id] = l;
-  const used = new Set(Object.values(out.links).map((l) => l.union));
-  for (const [id, u] of Object.entries(out.unions)) if (!(u.partners || []).length && !used.has(id)) delete out.unions[id];
+  // what the copy would tidy away (and then report as removed) goes now: a parentless couple
+  // ("parents not in the tree") joining fewer than two brothers & sisters, a single parent with no children
+  const kids = {};
+  for (const l of Object.values(out.links)) kids[l.union] = (kids[l.union] || 0) + 1;
+  for (const [id, u] of Object.entries(out.unions)) {
+    const n = (u.partners || []).length;
+    if (n >= 2 || (n === 1 && kids[id]) || (n === 0 && (kids[id] || 0) >= 2)) continue;
+    delete out.unions[id];
+    for (const [lid, l] of Object.entries(out.links)) if (l.union === id) delete out.links[lid];
+  }
   for (const [id, x] of Object.entries(rows.photos || {})) if (keep.has(id)) out.photos[id] = x;
   for (const [id, m] of Object.entries(rows.media || {})) if (keep.has(m.person)) out.media[id] = m;
   return out;

@@ -704,3 +704,11 @@ body.frameless:has(#shell:not([hidden])) .win-drag { display: none; }
 
 /* while the tree pans or zooms, the ink filters rest (see makeViewport in tree.js) */
 #tree.is-moving #world g { filter: none !important; }
+
+/* merge review: "Already in your tree?" under a new person */
+.m-same { margin: 2px 0 6px 34px; font: 400 13px var(--gothic); color: var(--muted); }
+.m-same summary { cursor: pointer; width: fit-content; text-decoration: underline; text-underline-offset: 3px; }
+.m-same label { display: flex; gap: 8px; align-items: center; margin-top: 6px; color: var(--ink-2); }
+.m-same select { max-width: 340px; height: 34px; }
+.m-same .fine { margin: 4px 0 0; }
+.m-joins { color: var(--seal) !important; font-weight: 700; }
