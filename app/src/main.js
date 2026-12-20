@@ -1259,11 +1259,45 @@ function openShare() {
   );
 }
 
+/* ---------------- window ---------------- */
+
+// Windows: there's no system title bar. The top bar drags the window (double-click maximises)
+// and carries minimise / maximise / close at the right, as in a browser.
+const FRAMELESS = isDesktop && /Windows/.test(navigator.userAgent) && !!T.window?.getCurrentWindow;
+function setupWindowButtons() {
+  if (!FRAMELESS) return;
+  const w = T.window.getCurrentWindow();
+  document.body.classList.add('frameless');
+  const box = $('#win-ctl');
+  box.hidden = false;
+  const max = box.querySelector('[data-win="max"]');
+  const sync = async () => {
+    const on = await w.isMaximized().catch(() => false);
+    box.classList.toggle('is-max', on);
+    max.title = max.ariaLabel = on ? 'Restore down' : 'Maximise';
+  };
+  box.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-win]')?.dataset.win;
+    if (act === 'min') w.minimize();
+    if (act === 'max') w.toggleMaximize().then(sync);
+    if (act === 'close') w.close();
+  });
+  w.onResized(sync);
+  sync();
+}
+setupWindowButtons();
+
 /* ---------------- text size ---------------- */
 
 const SIZES = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6];
+// Larger text by default: the biggest size that still leaves a full-screen window room for
+// the top bar and the tree (125% on a 1920-wide screen, less on small laptops, more on big ones)
+const defaultSize = () => {
+  const room = window.screen.availWidth || window.innerWidth;
+  return [1.4, 1.25, 1.1].find((s) => (s < 1.4 || room >= 2400) && room / s >= 1360) || 1;
+};
 function applyTextSize() {
-  const k = L.textSize || 1;
+  const k = L.textSize || defaultSize();
   if (isDesktop && T.webview?.getCurrentWebview) T.webview.getCurrentWebview().setZoom(k).catch(console.error);
   else {
     // browser version: CSS zoom (viewport units aren't zoomed, so the layout divides by this)
@@ -1273,10 +1307,10 @@ function applyTextSize() {
   $('#size-label').textContent = `${Math.round(k * 100)}%`;
 }
 function stepTextSize(dir) {
-  const cur = L.textSize || 1;
+  const cur = L.textSize || defaultSize();
   let i = SIZES.findIndex((s) => Math.abs(s - cur) < 0.01);
-  if (i < 0) i = SIZES.indexOf(1);
-  const next = dir === 0 ? 1 : SIZES[Math.max(0, Math.min(SIZES.length - 1, i + dir))];
+  if (i < 0) i = SIZES.indexOf(1.25);
+  const next = dir === 0 ? defaultSize() : SIZES[Math.max(0, Math.min(SIZES.length - 1, i + dir))];
   setSetting('textSize', next);
   applyTextSize();
   fitSoon();
@@ -1717,7 +1751,6 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
     setAppVersion(appVersion);
     $('#menu-ver').textContent = appVersion === 'web preview' ? '' : `v${appVersion}`;
     autoCheckSoon();
-    if (L.textSize === undefined && window.innerWidth >= 2200) L.textSize = 1.25; // very large screens
     applyTextSize();
     if (L.hintSeen) hint.hidden = true;
     statusEl.textContent = savedText;

@@ -171,4 +171,10 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Layout: each partner in a couple sits on the side nearer their own family, and for someone whose parents aren't in the tree that's where their brothers & sisters stand, so a married-in partner no longer lands between siblings.
 - Lines: the drop and "add their parents" mark over parentless brothers & sisters slide clear of another family's line, so the crossing gets a proper hop; bends tighten when a line crosses right beside them.
 
+## Done in 0.8.7
+- Windows: no system title bar. The app's top bar drags the window (double-click maximises) and has its own minimise / maximise / close at the top right, like a browser; the welcome page has a drag strip. The Mac keeps its title bar.
+- Opens maximised (taskbar still shown) the first time after updating; after that the size and place it was left at are kept.
+- Larger text by default: the biggest size that leaves a maximised window room (125% on a 1920-wide screen, 140% on very large ones, less on small laptops). A size picked in the menu still wins; "100%" in the menu now resets to that default.
+- Narrower windows: the top bar tightens (Tamil label hidden, smaller gaps; birthdays button moves to the ⋯ menu only) so nothing slides under the window buttons.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

@@ -9,9 +9,16 @@
 <script type="module" src="main.js"></script>
 </head>
 <body>
+<!-- Windows: the app's own window buttons (the system title bar is hidden) -->
+<div class="win-drag" data-tauri-drag-region aria-hidden="true"></div>
+<div id="win-ctl" class="win-ctl" hidden>
+  <button type="button" data-win="min" aria-label="Minimise" title="Minimise"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" stroke="currentColor"/></svg></button>
+  <button type="button" data-win="max" aria-label="Maximise" title="Maximise"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" aria-hidden="true"><path class="w-max" d="M.5.5h9v9h-9z"/><path class="w-restore" d="M.5 2.5h7v7h-7zM2.5 2.5V.5h7v7h-2"/></svg></button>
+  <button type="button" data-win="close" class="w-close" aria-label="Close" title="Close"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9" stroke="currentColor"/></svg></button>
+</div>
 
 <div id="shell" class="shell" hidden>
-  <header class="topbar">
+  <header class="topbar" data-tauri-drag-region>
     <button class="brand tree-switch" id="tree-switch" title="Your family trees" aria-haspopup="dialog">
       <span class="seal-mini" aria-hidden="true">V</span>
       <span class="tree-name" id="tree-name">Family tree</span>

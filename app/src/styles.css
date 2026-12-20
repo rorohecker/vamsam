@@ -549,3 +549,37 @@ body.has-tamil-kb .panel { padding-bottom: 300px; }
 .crop-zoom { display: flex; align-items: center; gap: 10px; width: min(300px, 100%); margin: 14px auto 4px; font: 500 18px var(--gothic); color: var(--muted); }
 .crop-zoom input { flex: 1; accent-color: var(--seal); width: auto; height: auto; }
 .crop-dlg .actions .text-btn { margin-right: auto; }
+
+/* ---------- own window buttons (Windows: no system title bar) ---------- */
+.win-ctl { position: fixed; top: 0; right: 0; z-index: 60; display: flex; height: 36px; }
+.win-ctl[hidden] { display: none; }
+.win-ctl button { width: 46px; height: 36px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); cursor: default; }
+.win-ctl button:hover { background: rgb(30 27 23 / .08); }
+.win-ctl button:active { background: rgb(30 27 23 / .14); }
+.win-ctl button.w-close:hover { background: #c42b1c; color: #fff; }
+.win-ctl button.w-close:active { background: #a52417; color: #fff; }
+.win-ctl button:focus-visible { outline: 2px solid var(--seal); outline-offset: -2px; }
+.win-ctl .w-restore, .win-ctl.is-max .w-max { display: none; }
+.win-ctl.is-max .w-restore { display: inline; }
+/* the top bar makes room for them, and drags the window from any empty part */
+body.frameless .topbar { padding-right: 154px; }
+/* the welcome page has no top bar: a strip along the top drags the window instead */
+.win-drag { display: none; position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 50; }
+body.frameless .win-drag { display: block; }
+body.frameless:has(#shell:not([hidden])) .win-drag { display: none; }
+/* a narrower window: the top bar gives up a little so nothing slides under the window buttons */
+@media (max-width: 1280px) {
+  body.frameless .tree-switch { max-width: 170px; }
+  body.frameless .views { gap: 10px; }
+  body.frameless .toggle-text { display: none; }
+  body.frameless .topbar { gap: 12px; padding-left: 16px; }
+}
+@media (max-width: 1080px) {
+  body.frameless #bday-btn { display: none; } /* also in the ⋯ menu */
+}
+@media (max-width: 980px) {
+  body.frameless .tree-switch { max-width: 120px; }
+  body.frameless .views { gap: 4px; }
+  body.frameless .tab { font-size: 13px; }
+  body.frameless .topbar { gap: 8px; padding-right: 146px; }
+}

@@ -317,6 +317,23 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 use tauri_plugin_window_state::{StateFlags, WindowExt};
                 let _ = w.restore_state(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED);
+                // Windows: no system title bar; the app's own top bar has the window buttons
+                // and drags the window (like a browser)
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = w.set_decorations(false);
+                    let _ = w.set_shadow(true);
+                }
+                // opens maximised (taskbar still shown) the first time; after that the size and
+                // place it was left at are kept
+                if let Ok(dir) = app.path().app_data_dir() {
+                    let flag = dir.join(".opened-maximised");
+                    if !flag.exists() {
+                        let _ = w.maximize();
+                        let _ = fs::create_dir_all(&dir);
+                        let _ = fs::write(&flag, b"1");
+                    }
+                }
                 fit_window(&w);
                 let _ = w.show();
                 let _ = w.set_focus();
