@@ -303,6 +303,28 @@ export function birthYear(p) {
   const m = String(p?.born || '').match(/(\d{4})/);
   return m ? +m[1] : null;
 }
+/**
+ * Negative when a is older than b, positive when younger, 0 when unknown.
+ * An order chosen by hand (birthOrder, 1 = eldest) wins over birth years.
+ */
+export function ageCompare(a, b) {
+  const pa = P(a);
+  const pb = P(b);
+  const oa = +pa?.birthOrder || 0;
+  const ob = +pb?.birthOrder || 0;
+  if (oa && ob && oa !== ob) return oa - ob;
+  const da = String(pa?.born || '').match(/\d{4}(-\d{1,2}(-\d{1,2})?)?/)?.[0];
+  const db = String(pb?.born || '').match(/\d{4}(-\d{1,2}(-\d{1,2})?)?/)?.[0];
+  if (!da || !db) return 0;
+  const key = (d) => d.split('-').map((n, i) => (i ? n.padStart(2, '0') : n)).join('-');
+  const ya = da.slice(0, 4), yb = db.slice(0, 4);
+  if (ya !== yb) return +ya - +yb;
+  // same year: only full dates on both sides can tell them apart
+  return da.length > 4 && db.length > 4 ? (key(da) < key(db) ? -1 : key(da) > key(db) ? 1 : 0) : 0;
+}
+export function oldestFirst(ids) {
+  return [...ids].sort(ageCompare);
+}
 export function yearsLabel(p) {
   if (!p) return '';
   const b = birthYear(p);

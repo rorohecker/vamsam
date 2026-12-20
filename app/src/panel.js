@@ -1,7 +1,7 @@
 // The right-hand panel: who this is, what you call them, their details and family links.
 
 import {
-  S, P, mutate, shortName, fullName, initial, yearsLabel, parentLinks, partnersOf, childrenOf, siblingsOf,
+  S, P, mutate, shortName, fullName, initial, yearsLabel, parentLinks, partnersOf, childrenOf, siblingsOf, oldestFirst,
   removePerson, pruneUnions, unionsOf, setSelf,
 } from './model.js';
 import { relate } from './kinship.js';
@@ -296,7 +296,8 @@ export function renderPanel(el, id, ctx) {
       <h4>Children</h4>
       ${kids.length ? kids.map((k) => personRow(k.id, `<span class="tag">${k.type === 'birth' ? '' : esc(k.type)}</span>`)).join('') : `<p class="muted">None yet · <button class="text-btn inline" data-add="child">Add a child</button></p>`}
       <h4>Siblings</h4>
-      ${sibs.length ? sibs.map(([sid, kind]) => personRow(sid, kind === 'half' ? '<span class="tag">half</span>' : '')).join('') : `<p class="muted">None yet · <button class="text-btn inline" data-add="sibling">Add a sibling</button></p>`}
+      ${sibs.length ? oldestFirst(sibs.map(([s]) => s)).map((sid) => personRow(sid, siblingsOf(id).get(sid) === 'half' ? '<span class="tag">half</span>' : '')).join('') : `<p class="muted">None yet · <button class="text-btn inline" data-add="sibling">Add a sibling</button></p>`}
+      ${sibs.length ? ageOrderBox(id, sibs) : ''}
     </div>
   </details>
 
@@ -310,7 +311,40 @@ export function renderPanel(el, id, ctx) {
   bind(el, id, ctx);
 }
 
+/** Oldest to youngest, with arrows to set the order when birth years aren't known. */
+function ageOrderBox(id, sibs) {
+  const fam = oldestFirst([id, ...sibs.map(([s]) => s)]);
+  const rows = fam
+    .map((x, i) => {
+      const n = esc(shortName(P(x)));
+      return `<li${x === id ? ' class="is-me"' : ''}>
+        <span class="ord-n">${i + 1}</span><span class="ord-name">${n}</span>
+        <button class="ord-btn" data-order="${i}" data-dir="-1"${i === 0 ? ' disabled' : ''} aria-label="Move ${n} up (older)" title="Older">▲</button>
+        <button class="ord-btn" data-order="${i}" data-dir="1"${i === fam.length - 1 ? ' disabled' : ''} aria-label="Move ${n} down (younger)" title="Younger">▼</button>
+      </li>`;
+    })
+    .join('');
+  return `<div class="age-order" data-fam="${esc(fam.join(','))}">
+    <h4>Oldest to youngest</h4>
+    <p class="muted small">No birth years? Use the arrows. The order sets who is drawn first and the older/younger words, like Anna / Thambi and Akka / Thangai.</p>
+    <ol>${rows}</ol>
+  </div>`;
+}
+
 function bind(el, id, ctx) {
+  el.querySelectorAll('[data-order]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const fam = b.closest('[data-fam]').dataset.fam.split(',');
+      const i = +b.dataset.order;
+      const j = i + +b.dataset.dir;
+      if (j < 0 || j >= fam.length) return;
+      [fam[i], fam[j]] = [fam[j], fam[i]];
+      mutate((s) => fam.forEach((x, k) => s.people[x] && (s.people[x].birthOrder = k + 1)));
+      ctx.onChange(true);
+      // keep focus on the same arrow of the moved person, so it can be pressed again
+      requestAnimationFrame(() => (document.querySelector(`.age-order [data-order="${j}"][data-dir="${b.dataset.dir}"]:not([disabled])`) || document.querySelector(`.age-order [data-order="${j}"]:not([disabled])`))?.focus({ preventScroll: true }));
+    }),
+  );
   el.querySelectorAll('[data-field]').forEach((inp) => {
     const key = inp.dataset.field;
     const evt = inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input';

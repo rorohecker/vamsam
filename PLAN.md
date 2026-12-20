@@ -150,4 +150,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 ## Done in 0.8.2
 - Brothers and sisters whose parents aren't in the tree hang from a solid branch (was a dashed tie), with a small add-parents mark that opens Add a parent; the new parent links to all of them.
 
+## Done in 0.8.3
+- Oldest-to-youngest list under Siblings in the person panel, with arrows to set the order when birth years aren't known (saved as birthOrder, 1 = eldest; it wins over birth years). It sets the left-to-right order in the tree (top row too) and the older/younger words (Anna/Thambi, Akka/Thangai, Periyappa/Chithappa).
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

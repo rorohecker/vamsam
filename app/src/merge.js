@@ -43,6 +43,7 @@ const LABELS = {
   nakshatra2: 'Second star',
   rasi2: 'Second rasi',
   tamilMonth: 'Tamil birth month',
+  birthOrder: 'Place among brothers & sisters',
   astroUnsure: 'Star needs checking',
   occupation: 'Work',
   education: 'Education',

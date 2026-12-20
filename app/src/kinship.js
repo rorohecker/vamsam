@@ -2,17 +2,14 @@
 // Tamil terms vary by region and family; anyone can override them per person
 // ("What you call them"), and the override always wins.
 
-import { S, P, parentsOf, parentLinks, childrenOf, partnersOf, unionsOf, siblingsOf, coChildren, birthYear, pathBetween, shortName } from './model.js';
+import { S, P, parentsOf, parentLinks, childrenOf, partnersOf, unionsOf, siblingsOf, coChildren, birthYear, ageCompare, pathBetween, shortName } from './model.js';
 
 const g = (id) => P(id)?.gender || '';
 const pick = (id, m, f, o) => (g(id) === 'male' ? m : g(id) === 'female' ? f : o);
 
 /** -1 if a is older than b, 1 if younger, 0 if unknown/same year. */
 function age(a, b) {
-  const ya = birthYear(P(a));
-  const yb = birthYear(P(b));
-  if (!ya || !yb || ya === yb) return 0;
-  return ya < yb ? -1 : 1;
+  return Math.sign(ageCompare(a, b));
 }
 
 /** Map of ancestor -> { d, prev } walking up blood/adoptive links. */

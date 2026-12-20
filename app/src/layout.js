@@ -1,7 +1,7 @@
 // Places people in rows by generation: couples side by side, children under their parents.
 // Ordering uses a few barycenter passes; spacing is then relaxed so nothing overlaps.
 
-import { P, parentsOf, parentLinks, childrenOf, partnersOf, coChildren, birthYear, computeSides, ancestorsOf } from './model.js';
+import { P, parentsOf, parentLinks, childrenOf, partnersOf, coChildren, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst } from './model.js';
 
 export const NODE_GAP = 128; // between partners
 export const BLOCK_GAP = 150; // between couples/singles
@@ -187,6 +187,11 @@ function build(visible, rootId, byCloseness) {
   // where someone belongs among their brothers and sisters: -1 (left) … 1 (right)
   const placeInFamily = (id) => {
     if (line.has(id) && id !== root) return lean(id); // your own line: nearest the middle
+    if (P(id)?.birthOrder) {
+      // an order chosen by hand: spread the family evenly, eldest on the left
+      const fam = oldestFirst([id, ...siblingsOf(id).keys()]);
+      return fam.length > 1 ? -0.9 + (1.8 * fam.indexOf(id)) / (fam.length - 1) : 0;
+    }
     const y = birthYear(P(id));
     return y ? Math.max(-0.9, Math.min(0.9, (y - 1950) / 120)) : 0; // otherwise eldest on the left
   };
@@ -221,11 +226,12 @@ function build(visible, rootId, byCloseness) {
     row.splice(0, row.length, ...keyed.map((x) => x.b));
     pack(row);
   };
+  // the top row has no parents drawn, but brothers and sisters there still sort by age
   for (let it = 0; it < 4; it++) {
-    for (const g0 of gens.slice(1)) sortRow(rows.get(g0), true);
+    for (const g0 of gens) sortRow(rows.get(g0), true);
     for (const g0 of [...gens].reverse().slice(1)) sortRow(rows.get(g0), false);
   }
-  for (const g0 of gens.slice(1)) sortRow(rows.get(g0), true);
+  for (const g0 of gens) sortRow(rows.get(g0), true);
 
   // Clean-up: swap neighbouring blocks wherever that removes crossing lines (the closeness order
   // only gives way when it would make lines cross).
