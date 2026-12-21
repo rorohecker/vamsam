@@ -1761,6 +1761,16 @@ async function installUpdate(statusEl) {
       statusEl.textContent =
         ev.event === 'Finished' ? 'Installing… Vamsam will restart.' : total ? `Downloading… ${Math.round((got / total) * 100)}%` : 'Downloading…';
   });
+  // On a Mac, Tauri's own relaunch uses `open -n` while this copy is still running, and the
+  // Dock then shows a second Vamsam. Our restart waits until this one has exited.
+  if (T.core?.invoke) {
+    try {
+      await T.core.invoke('relaunch_app');
+      return;
+    } catch (e) {
+      console.warn('relaunch', e);
+    }
+  }
   await T.process.relaunch();
 }
 

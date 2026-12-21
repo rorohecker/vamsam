@@ -1,6 +1,7 @@
 //! Tauri commands for the family tree. Storage logic lives in `store.rs`.
 
 mod crypt;
+mod relaunch;
 mod store;
 
 use rusqlite::{params, Connection};
@@ -682,6 +683,22 @@ fn fit_window(w: &tauri::WebviewWindow) {
     }
 }
 
+/// Starts Vamsam again after an update. On a Mac this waits until this copy has exited, then
+/// opens the installed app the ordinary way, so the Dock keeps the icon it already has instead
+/// of growing a second one. Elsewhere it is the usual restart.
+#[tauri::command]
+fn relaunch_app(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(bundle) = relaunch::bundle_from_exe(&exe) {
+            let _ = relaunch::open_once_exited(std::process::id(), &bundle, Path::new("/usr/bin/open"));
+            app.exit(0);
+            return;
+        }
+    }
+    app.restart();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().manage(OpenedFiles::default());
@@ -784,7 +801,8 @@ pub fn run() {
             branch_tree,
             read_tree,
             tree_path,
-            backup_to_folder
+            backup_to_folder,
+            relaunch_app
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Vamsam")

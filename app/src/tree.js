@@ -10,6 +10,11 @@ const R = 33;
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** WebKit (the Mac app) will not paint a stroked path that says stroke-dasharray="none". Leave it off. */
+const dashAttr = (dash) => (dash && dash !== 'none' ? ` stroke-dasharray="${dash}"` : '');
+/** Safari's engine: the ink-brush filter (turbulence + displacement) paints nothing for thin strokes. */
+const WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
+
 function hash(s) {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -118,11 +123,11 @@ export function drawTree(world, ctx) {
       const out = lit ? hot : edges;
       if (Math.abs(a.y - b.y) < 1 && span <= 140) {
         for (const dy of [-3, 3])
-          out.push(`<path d="M${a.x + R} ${a.y + dy}H${b.x - R}" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}" opacity="${op}" stroke-linecap="round"/>`);
+          out.push(`<path d="M${a.x + R} ${a.y + dy}H${b.x - R}" fill="none" stroke="${color}" stroke-width="${w}"${dashAttr(dash)} opacity="${op}" stroke-linecap="round"/>`);
       } else {
         // partners not side by side: a low arc beneath the row
         for (const dy of [0, 5])
-          out.push(`<path d="M${a.x} ${a.y + R + dy}Q${(a.x + b.x) / 2} ${a.y + R + 46 + dy} ${b.x} ${b.y + R + dy}" fill="none" stroke="${color}" stroke-width="${w}" stroke-dasharray="${dash}" opacity="${op}"/>`);
+          out.push(`<path d="M${a.x} ${a.y + R + dy}Q${(a.x + b.x) / 2} ${a.y + R + 46 + dy} ${b.x} ${b.y + R + dy}" fill="none" stroke="${color}" stroke-width="${w}"${dashAttr(dash)} opacity="${op}"/>`);
       }
     }
     if (!kids.length) continue;
@@ -267,7 +272,7 @@ export function drawTree(world, ctx) {
         ? `M${sx} ${sy}V${ty}`
         : `M${sx} ${sy}V${jy - r}Q${sx} ${jy} ${sx + sg * r} ${jy}${bar(sx + sg * r, cx - sg * r, jy, uid)}Q${cx} ${jy} ${cx} ${jy + r}V${ty}`;
     const out = lit ? hot : edges;
-    out.push(`<path data-u="${uid}" d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash}" opacity="${op}"/>`);
+    out.push(`<path data-u="${uid}" d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dashAttr(dash)} opacity="${op}"/>`);
     // a fainter second stroke, offset a little, for the brush feel
     out.push(`<path d="${d}" transform="translate(1.6 1.2)" fill="none" stroke="${color}" stroke-width="${lit ? 1.2 : 0.7}" stroke-linecap="round" opacity="${focus && !lit ? 0.1 : 0.45}"/>`);
   }
@@ -304,7 +309,7 @@ export function drawTree(world, ctx) {
     const stroke = self ? SEAL : rc || ink;
     const ew = self || sel || rc ? 5.5 : 4;
     ensos.push(
-      `<path d="${arc(x, y, 31, a0, 328)}" fill="none" stroke="${stroke}" stroke-width="${ew}" stroke-linecap="round" stroke-dasharray="${dec ? '14 7' : 'none'}" opacity="${op}"/>` +
+      `<path d="${arc(x, y, 31, a0, 328)}" fill="none" stroke="${stroke}" stroke-width="${ew}" stroke-linecap="round"${dec ? ' stroke-dasharray="14 7"' : ''} opacity="${op}"/>` +
         `<path d="${arc(x, y, 27, a0 + 40, 200)}" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" opacity="${0.6 * op}"/>`,
     );
     labels.push(`<text class="t-name" x="${x}" y="${y + (ctx.easy ? 60 : 56)}" opacity="${op}">${esc(shortName(p))}</text>`);
@@ -354,9 +359,11 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   // While the tree moves, the ink-brush filters are paused (they are by far the slowest thing to
   // draw, and redrawing them at every step made zooming judder); they come back once it rests.
   // Pause by removing the SVG filter attribute — a CSS `filter: none` override makes the filtered
-  // groups vanish on Safari/WebKit (the Mac app) while Chromium still draws them. Only the layers
-  // that actually use a filter are touched, so labels and hit targets keep painting as usual.
-  const FILTERED = ['#l-deco', '#l-edges', '#l-wash', '#l-enso'];
+  // groups vanish on Safari/WebKit (the Mac app) while Chromium still draws them.
+  // On WebKit the brush filter never paints the thin family lines, even at rest, so those lines
+  // stay unfiltered there (a second offset stroke still gives a little brush).
+  if (WEBKIT) world.querySelector('#l-edges')?.removeAttribute('filter');
+  const FILTERED = WEBKIT ? ['#l-deco', '#l-wash', '#l-enso'] : ['#l-deco', '#l-edges', '#l-wash', '#l-enso'];
   let restTimer = 0;
   const pauseFilters = () => {
     for (const sel of FILTERED) {

@@ -324,4 +324,13 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Short windows: overview map sits above the horizontal zoom row instead of on top of it.
 - "Show the whole family" keeps clear of the overview map; search for someone off the current side says so.
 
+## Done in 0.10.6
+- Mac: the lines between people stay drawn while the tree is still. WebKit never paints strokes
+  that sit under the ink-brush filter, and it also drops a stroke that says stroke-dasharray="none".
+  Those lines are plain strokes on a Mac (the brush filter stays on Windows, where it draws).
+- Mac: updating no longer leaves a second Vamsam in the Dock. The restart waits until this copy
+  has exited, then opens the installed app the ordinary way, without `open -n`.
+- Installers: the GitHub release is created before either machine uploads, so the Mac build
+  doesn't lose the race and fail to attach the disk image.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.
