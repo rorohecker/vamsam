@@ -284,15 +284,17 @@ struct FileLock {
     locked: bool,
     /// the password is known here (or the file is already unlocked)
     known: bool,
+    /// which family password locks it (compared with a tree's, to say "a different password")
+    kid: Option<String>,
 }
 
 fn file_lock_in(app: &App, path: String) -> Res<FileLock> {
-    if app.unlocked.lock().map_err(e)?.contains_key(&path) {
-        return Ok(FileLock { locked: true, known: true });
+    if let Some((_, kid)) = app.unlocked.lock().map_err(e)?.get(&path) {
+        return Ok(FileLock { locked: true, known: true, kid: Some(kid.clone()) });
     }
     Ok(match crypt::header_of(Path::new(&path))? {
-        None => FileLock { locked: false, known: true },
-        Some(h) => FileLock { locked: true, known: app.password_for(&h.kid).is_some() },
+        None => FileLock { locked: false, known: true, kid: None },
+        Some(h) => FileLock { locked: true, known: app.password_for(&h.kid).is_some(), kid: Some(h.kid) },
     })
 }
 

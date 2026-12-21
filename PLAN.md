@@ -247,4 +247,21 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   starred, never chosen for you. Their marriages, parents and children join your person; a couple of theirs
   between two people you already have as a couple is that couple.
 
+## Done in 0.9.3
+- Tree: crowded rows no longer overlap. The spacing step could stop before every circle was clear
+  (about 25 pairs on top of each other in a 210-person tree); a final left/right sweep now guarantees the gap.
+- The view no longer jumps or zooms out when someone is picked, empty space is clicked, a side filter or
+  Everyone/Ancestors/Descendants is switched: the person being looked at stays on the same spot at the same
+  size. Window resizes and opening/closing the panel keep the middle in the middle. A tree too big to frame
+  readably opens on you at a readable size.
+- Panel: long names (and relationship words) step down in size until every word fits, two lines at most.
+- Merge: a family file only removes or unlinks someone it had. People its copy never had are never removed,
+  dropped from a couple, moved to other parents or detached; removals of couples, links and photos need
+  everyone they touch to be in their copy. A child moved to parents whose couple was skipped stays put.
+- Merge: a file from a different family tree gets a red warning first (both trees side by side, names in
+  common). A file locked with another password than the open tree's says so in the password prompt.
+- Merge review: people to be removed are counted in red, and named in a last question before merging.
+- Sharing or copying one side of the family that is someone else's, not yours: a red "Not your side" note.
+- ⋯ → Easier to see: bigger names in the tree, darker text, nobody faded out (kept per computer).
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

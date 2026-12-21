@@ -7,13 +7,13 @@ import {
 import { planMerge, applyMerge, sameCandidates, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
 import { computeLayout } from './layout.js';
-import { drawTree, makeViewport, esc, REL } from './tree.js';
+import { drawTree, makeViewport, esc, REL, resetNameWidths } from './tree.js';
 import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
 import { loadSample } from './sample.js';
 import { dateInputs, readDate, daysUntil, ageOn, dayMonth, isApprox } from './dates.js';
-import { personStatus, starBirthday, starNames } from './panel.js';
+import { personStatus, starBirthday, starNames, fitPanelText } from './panel.js';
 import { NAKSHATRAS } from './astro.js';
 import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './tamilkb.js';
 import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
@@ -155,7 +155,6 @@ function clearSide() {
   ui.side = '';
   ui.sideOf = null;
   renderAll();
-  viewport.fit(ui.pos);
 }
 
 /**
@@ -180,13 +179,25 @@ function renderTree() {
   const vis = visibleSet();
   const root = self && vis.has(self) ? self : ui.selected;
   const key = layoutKey(vis, root);
+  const before = ui.pos;
   if (key !== layoutMemo.key || !layoutMemo.pos) layoutMemo = { key, pos: computeLayout(vis, root) };
   ui.pos = layoutMemo.pos;
+  if (before !== ui.pos && before.size) {
+    // the tree was re-arranged (someone picked, a filter, an edit): whoever is being looked at
+    // stays on the same spot on screen at the same size, instead of the view jumping
+    const a = [ui.selected, ui.anchor, self, ...ui.pos.keys()].find((id) => id && before.has(id) && ui.pos.has(id));
+    if (a) {
+      const o = before.get(a);
+      const n = ui.pos.get(a);
+      if (o.x !== n.x || o.y !== n.y) viewport.shift(o.x - n.x, o.y - n.y);
+    }
+  }
+  ui.anchor = ui.selected;
   const sides = computeSides(self);
   const from = fromId();
   const rel = from && ui.selected ? relate(from, ui.selected, from === self) : null;
   const close = closeFamily(ui.selected);
-  drawTree(world, { pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
+  drawTree(world, { easy: !!L.easySee, pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
   renderRelKey(close, (rel?.path || []).length > 1);
   return sides;
 }
@@ -264,6 +275,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
     confirm: confirmBox,
     toast,
   });
+  fitPanelText($('#panel'));
   // the Tamil keyboard stays with its box while the same person is shown, else it closes
   if (kbFor) {
     const box = samePerson && document.getElementById(kbFor);
@@ -384,7 +396,7 @@ function centerOnMe() {
 
 /** Waits for the layout to settle, then frames the tree. */
 function fitSoon() {
-  setTimeout(() => viewport.fit(ui.pos), 60);
+  setTimeout(() => viewport.fit(ui.pos, ui.pos.get(selfId()) || ui.pos.get(ui.selected)), 60);
 }
 
 /* ---------------- opening trees ---------------- */
@@ -535,17 +547,35 @@ async function pickAndMerge() {
         const ok = await confirmBox(`That file is a copy of “${other.name}”, not “${tree.name}”. Switch to “${other.name}” and review it there?`, 'Switch and review', false);
         if (!ok) return;
         await show(other.id, { ask: false });
-      } else {
-        const ok = await confirmBox(
-          `That file started as a different family tree (“${rows.meta?.info?.name || 'Family tree'}”). Its people can’t be matched with yours, so everyone in it will show as new. Merge anyway?`,
-          'Review it',
-          false,
-        );
-        if (!ok) return;
-      }
+      } else if (!(await differentFamily(rows))) return;
     }
     await reviewMerge(rows, file);
   });
+}
+
+/**
+ * A file that started as another family tree: shown first, in red, with both trees side by side,
+ * so nobody merges the wrong family by mistake. Resolves true to review it anyway.
+ */
+async function differentFamily(rows) {
+  const theirName = rows.meta?.info?.name || 'Family tree';
+  const f = fileFrom(rows);
+  const ours = new Set(Object.values(S.people).map((p) => fullName(p).toLowerCase()));
+  const same = Object.values(rows.people || {}).filter((p) => ours.has(fullName(p).toLowerCase())).length;
+  const { closed } = htmlDialog(`
+    <h2>A different family tree</h2>
+    <p class="side-warn" role="alert"><b>Not a copy of this tree.</b> This file started as its own tree, “${esc(theirName)}”, not as a copy of “${esc(tree.name)}”.</p>
+    <div class="share-cols">
+      <div><h4>The file</h4><ul><li>“${esc(theirName)}”</li><li>${plural(f.people, 'person', 'people')}</li>${f.by !== 'This' ? `<li>From ${esc(f.by.replace(/’s$/, ''))}</li>` : ''}</ul></div>
+      <div><h4>Open now</h4><ul><li>“${esc(tree.name)}”</li><li>${plural(Object.keys(S.people).length, 'person', 'people')}</li></ul></div>
+    </div>
+    <p class="hint">${
+      same
+        ? `${plural(same, 'name is', 'names are')} in both. Vamsam can’t tell they are the same people, so everyone will show as new; you can mark someone as “already in your tree” in the review.`
+        : 'No one in it has the same name as anyone in your tree. It is probably another family’s file.'
+    }</p>
+    <div class="actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok">Review it anyway</button></div>`);
+  return (await closed) === 'ok';
 }
 
 /* ---------------- merge review ---------------- */
@@ -725,7 +755,10 @@ async function reviewMerge(rows, source, opts = {}) {
   };
   const refreshCount = () => {
     const n = count();
-    d.querySelector('.m-count').textContent = n ? `${plural(n, 'change')} will be made` : 'Nothing selected';
+    const gone = plan.items.filter((it) => it.on && it.kind === 'remove' && it.table === 'people').length;
+    d.querySelector('.m-count').innerHTML = n
+      ? `${plural(n, 'change')} will be made${gone ? ` · <span class="m-gone">${plural(gone, 'person', 'people')} will be removed</span>` : ''}`
+      : 'Nothing selected';
     const ok = d.querySelector('#merge-ok');
     ok.disabled = !n;
     ok.textContent = n ? `Merge ${plural(n, 'change')}` : 'Merge';
@@ -790,6 +823,16 @@ async function reviewMerge(rows, source, opts = {}) {
   d.showModal();
   const answer = await new Promise((res) => d.addEventListener('close', () => res(d.returnValue), { once: true }));
   if (answer !== 'ok' || !count()) return;
+  // removing people is the one step that is easy to miss in a long list: name them first
+  const leaving = plan.items.filter((it) => it.on && it.kind === 'remove' && it.table === 'people').map((it) => it.title);
+  if (
+    leaving.length &&
+    !(await confirmBox(
+      `This merge removes ${plural(leaving.length, 'person', 'people')} from your tree: ${leaving.slice(0, 8).join(', ')}${leaving.length > 8 ? ` and ${leaving.length - 8} more` : ''}. They were removed in the other copy. ${MOD}+Z brings them back.`,
+      `Merge and remove ${leaving.length === 1 ? 'them' : 'them all'}`,
+    ))
+  )
+    return;
   await safely(async () => {
     await flush();
     await api.saveVersion('before-merge'); // a whole-tree copy to go back to
@@ -1395,6 +1438,9 @@ function enterTreePassword() {
 async function unlockFile(path) {
   const st = await api.fileLock(path);
   if (!st.locked) return true;
+  // locked with another password than the open tree's: say so, rather than a puzzling "wrong password"
+  const mine = tree.id && (await api.listTrees()).find((t) => t.id === tree.id);
+  const otherPw = !st.known && st.kid && mine?.kid && st.kid !== mine.kid;
   if (st.known) {
     try {
       await api.unlockFile(path, null, false);
@@ -1405,6 +1451,11 @@ async function unlockFile(path) {
   }
   const done = await formDialog(
     `<h2>This family file is locked</h2>
+     ${
+       otherPw
+         ? `<p class="side-warn" role="note"><b>Different password.</b> This file isn’t locked with the family password of “${esc(tree.name)}”. It may be from another family’s tree, or the password was changed since. Ask whoever sent it for the password that goes with this file.</p>`
+         : ''
+     }
      <p class="hint">Enter the family password that was sent to you, by message or in person.</p>
      ${pwField('Family password', 'pw')}
      <label class="check-line"><input type="checkbox" name="remember" checked> Remember on this computer</label>
@@ -1482,6 +1533,11 @@ async function openFamilyPassword() {
 const sideWord = (w) => (w === 'dad' ? 'Dad’s side' : 'Mum’s side');
 /** "Your dad’s side", "Arun’s mum’s side". */
 const sideLabel = (base, w) => `${base === selfId() ? 'Your' : `${shortName(P(base))}’s`} ${w === 'dad' ? 'dad’s' : 'mum’s'} side`;
+/** A small red label when a side is someone else's, not yours: easy to pick by mistake. */
+const notYoursWarn = (base) =>
+  base && base !== selfId()
+    ? `<p class="side-warn" role="note"><b>Not your side.</b> This is ${esc(fullName(P(base)))}’s family${selfId() ? '' : ' (Vamsam doesn’t know who you are yet)'}, worked out from them, not from you. Pick yourself in the tree first if you meant your own.</p>`
+    : '';
 
 /** The sides that can be shared or copied: of whoever the side filter is on (you by default). */
 function sideChoices() {
@@ -1512,9 +1568,10 @@ async function openShare() {
           ? `<p class="seg-lbl">Which part</p>
              <div class="gender-pick share-part">
                <label><input type="radio" name="part" value="all"> Whole tree</label>
-               ${sides.map((x) => `<label><input type="radio" name="part" value="${x.w}"> ${sideWord(x.w)}</label>`).join('')}
+               ${sides.map((x) => `<label><input type="radio" name="part" value="${x.w}"> ${esc(sideLabel(x.base, x.w).replace(/^Your /, '').replace(/^./, (c) => c.toUpperCase()))}</label>`).join('')}
              </div>
-             <p class="hint part-count"></p>`
+             <p class="hint part-count"></p>
+             <div class="part-warn"></div>`
           : ''
       }
       <div class="share-cols">
@@ -1547,7 +1604,9 @@ async function openShare() {
     if (r) r.checked = true;
     const cnt = d.querySelector('.part-count');
     if (cnt) cnt.textContent = x ? `${sideLabel(x.base, x.w)} · ${x.people.size} of ${plural(total, 'person', 'people')}` : `Everyone · ${plural(total, 'person', 'people')}`;
-    const other = x && sides.length > 1 ? `<li>${sideWord(x.w === 'dad' ? 'mum' : 'dad')}</li>` : x ? '<li>Everyone not on this side</li>' : '';
+    const pw = d.querySelector('.part-warn');
+    if (pw) pw.innerHTML = x ? notYoursWarn(x.base) : '';
+    const other = x && sides.length > 1 ? `<li>${esc(sideLabel(x.base, x.w === 'dad' ? 'mum' : 'dad'))}</li>` : x ? '<li>Everyone not on this side</li>' : '';
     d.querySelector('.left-out').innerHTML = `${other}<li>Your private notes</li><li>What <em>you</em> call people</li><li>Your settings on this computer</li><li>Undo and version history</li><li>Photo albums and recordings</li>`;
     const ms = d.querySelector('.media-size');
     if (ms) ms.textContent = `${what} · about ${formatBytes(totalMediaBytes())}. Too big for WhatsApp? Use Google Drive, email links or a USB stick.`;
@@ -1590,6 +1649,7 @@ async function openBranch() {
   const res = await formDialog(
     `<h2>Copy ${sideWord(x.w)}</h2>
      <div class="who-box"><b>${esc(label)}</b><span>${plural(x.people.size, 'person', 'people')}, from “${esc(tree.name)}”</span></div>
+     ${notYoursWarn(x.base)}
      <div class="fld"><label for="branch-name">Name of the new tree</label><input id="branch-name" name="name" value="${esc(`${tree.name} (${sideWord(x.w)})`)}"></div>
      <ul class="branch-notes">
        <li>Changes made in either tree can be brought across, and you review each one first.</li>
@@ -1715,6 +1775,22 @@ function setupWindowButtons() {
   sync();
 }
 setupWindowButtons();
+
+/* ---------------- easier to see ---------------- */
+// For older eyes: darker grey text, bigger names in the tree, and nobody faded out when someone is
+// picked (the colours still show the close family). Kept on this computer.
+function setEasySee(on) {
+  setSetting('easySee', on);
+  applyEasySee();
+  if (Object.keys(S.people).length) renderAll();
+  toast(on ? 'Easier to see: on. Bigger names, darker text, nothing faded.' : 'Easier to see: off.');
+}
+function applyEasySee() {
+  document.body.classList.toggle('easy-see', !!L.easySee);
+  resetNameWidths();
+  const b = $('#menu-easy');
+  if (b) b.setAttribute('aria-checked', String(!!L.easySee));
+}
 
 /* ---------------- text size ---------------- */
 
@@ -2001,7 +2077,6 @@ $('#side-pills').addEventListener('click', (e) => {
   ui.sideOf = b.dataset.side ? sideBase() : null;
   ui.side = b.dataset.side;
   renderAll();
-  viewport.fit(ui.pos);
   if (ui.side) {
     const f = sideBase();
     const { parent } = familySide(f, ui.side);
@@ -2103,7 +2178,7 @@ function setPanelClosed(closed) {
   $('#panel-open').hidden = !closed;
   $('#panel-x').hidden = closed;
   if (!!L.panelClosed !== closed) setSetting('panelClosed', closed);
-  fitSoon(); // frame the family again in the new width
+  if (!closed) fitPanelText($('#panel'));
 }
 $('#panel-x').addEventListener('click', () => setPanelClosed(true));
 $('#panel-open').addEventListener('click', () => setPanelClosed(false));
@@ -2112,7 +2187,6 @@ document.querySelectorAll('.tab').forEach((t) =>
   t.addEventListener('click', () => {
     ui.view = t.dataset.view;
     renderAll();
-    viewport.fit(ui.pos);
   }),
 );
 document.querySelectorAll('[data-zoom]').forEach((b) =>
@@ -2167,6 +2241,7 @@ menu.addEventListener('click', async (e) => {
   if (act === 'whoami') openWhoAmI();
   if (act === 'bdays') openBirthdays();
   if (act === 'links') offerParentFixes();
+  if (act === 'easy') setEasySee(!L.easySee);
   if (act === 'fit') viewport.fit(ui.pos);
   if (act === 'me') centerOnMe();
   if (act === 'help') $('#help-dialog').showModal();
@@ -2300,12 +2375,15 @@ svg.addEventListener('pointerdown', () => {
   hint.hidden = true;
 }, { once: true });
 
+// names in the panel are measured to fit: again once the fonts have arrived
+document.fonts?.addEventListener?.('loadingdone', () => fitPanelText($('#panel')));
+
 let fitTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(fitTimer);
   fitTimer = setTimeout(() => {
-    viewport.fit(ui.pos);
     renderFinder(); // the name in the search box may fit differently now
+    fitPanelText($('#panel'));
   }, 200);
 });
 
@@ -2324,6 +2402,7 @@ if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
     $('#menu-ver').textContent = appVersion === 'web preview' ? '' : `v${appVersion}`;
     autoCheckSoon();
     applyTextSize();
+    applyEasySee();
     if (L.hintSeen) hint.hidden = true;
     if (L.panelClosed) setPanelClosed(true);
     statusEl.textContent = savedText;

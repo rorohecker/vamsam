@@ -363,6 +363,18 @@ export function build(visible, rootId, byCloseness) {
       }
       if (!moved) break;
     }
+    // A crowded row may still overlap after those nudges. Pushing everyone right from the left
+    // end, and everyone left from the right end, each give a row with no overlaps; halfway
+    // between the two has none either and stays where the nudges put things, on average.
+    const need = (i) => row[i - 1].w / 2 + gapBetween(row[i - 1], row[i]) + row[i].w / 2;
+    let tight = false;
+    for (let i = 1; i < row.length; i++) if (row[i].x - row[i - 1].x < need(i) - 0.5) tight = true;
+    if (!tight) return;
+    const fwd = row.map((b) => b.x);
+    for (let i = 1; i < row.length; i++) fwd[i] = Math.max(fwd[i], fwd[i - 1] + need(i));
+    const back = row.map((b) => b.x);
+    for (let i = row.length - 2; i >= 0; i--) back[i] = Math.min(back[i], back[i + 1] - need(i + 1));
+    row.forEach((b, i) => (b.x = (fwd[i] + back[i]) / 2));
   };
   for (let it = 0; it < 10; it++) {
     const down = it % 2 === 0;

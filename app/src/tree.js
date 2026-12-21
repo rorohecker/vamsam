@@ -34,6 +34,8 @@ export const REL = { parents: '#3F7A4C', siblings: '#C2841A', children: '#7B4A8E
  */
 /** Measured name widths, by name (fonts finishing loading change them). */
 const nameWidth = new Map();
+/** Names change size (the "Easier to see" setting): measure them again. */
+export const resetNameWidths = () => nameWidth.clear();
 document.fonts?.addEventListener?.('loadingdone', () => nameWidth.clear());
 const NAME_GAP = 6; // room kept between two names
 const NAME_STEP = 16; // how far a name moves down to clear its neighbour
@@ -67,7 +69,7 @@ function spreadNames(layer) {
       let lv = end.findIndex((e) => e <= it.a);
       if (lv < 0) lv = end.indexOf(Math.min(...end));
       end[lv] = it.b;
-      if (lv) it.el.setAttribute('y', it.y + lv * NAME_STEP);
+      if (lv) it.el.setAttribute('y', it.y + lv * (document.body.classList.contains('easy-see') ? 22 : NAME_STEP));
     }
   }
 }
@@ -83,7 +85,7 @@ export function drawTree(world, ctx) {
   const near = new Set([selectedId, selfId, ...onPath, ...rel.parents, ...rel.siblings, ...rel.children, ...rel.partners, ...rel.aunts]);
   const side = (id) => sides.get(id) || 'in';
   const relColor = (id) => (rel.parents.has(id) ? REL.parents : rel.siblings.has(id) ? REL.siblings : rel.children.has(id) ? REL.children : rel.aunts.has(id) ? REL.aunts : null);
-  const FADE = 0.3;
+  const FADE = ctx.easy ? 0.8 : 0.3;
 
   const edges = [];
   const hot = []; // highlighted lines, drawn on top
@@ -277,7 +279,7 @@ export function drawTree(world, ctx) {
     const self = id === selfId;
     const sel = id === selectedId;
     const dim = focus && !near.has(id);
-    const op = dim ? 0.5 : 1;
+    const op = dim ? (ctx.easy ? 0.9 : 0.5) : 1;
     const rc = relColor(id);
     const dec = p.living === false;
     const a0 = hash(id) % 360;
@@ -297,7 +299,7 @@ export function drawTree(world, ctx) {
       `<path d="${arc(x, y, 31, a0, 328)}" fill="none" stroke="${stroke}" stroke-width="${ew}" stroke-linecap="round" stroke-dasharray="${dec ? '14 7' : 'none'}" opacity="${op}"/>` +
         `<path d="${arc(x, y, 27, a0 + 40, 200)}" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" opacity="${0.6 * op}"/>`,
     );
-    labels.push(`<text class="t-name" x="${x}" y="${y + 56}" opacity="${op}">${esc(shortName(p))}</text>`);
+    labels.push(`<text class="t-name" x="${x}" y="${y + (ctx.easy ? 60 : 56)}" opacity="${op}">${esc(shortName(p))}</text>`);
     if (id === ctx.fromId) {
       // whoever everyone is being compared with (when it isn't you)
       seals.push(`<circle cx="${x}" cy="${y}" r="39" fill="none" stroke="${SEAL}" stroke-width="2" stroke-dasharray="5 5"/>`);
@@ -363,9 +365,11 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     return { r, z: r.width / (svg.clientWidth || r.width) || 1 };
   };
   let anim = null;
+  let heading = null; // where a running animation ends
 
   const animateTo = (tx, ty, k) => {
     cancelAnimationFrame(anim);
+    heading = { tx, ty, k };
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       Object.assign(v, { tx, ty, k });
       apply();
@@ -382,6 +386,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       v.k = from.k + (k - from.k) * e;
       write();
       if (t < 1) anim = requestAnimationFrame(step);
+      else heading = null;
     };
     anim = requestAnimationFrame(step);
   };
@@ -518,7 +523,32 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     }
   });
 
-  return {
+  // When the tree's area changes size (window resized, details panel opened or closed), the spot
+  // that was in the middle stays in the middle, at the same size: nothing jumps or zooms out.
+  let lastSize = null;
+  let fitAt = -1e9;
+  let fitPos = null;
+  const moveBy = (px, py) => {
+    if (heading) {
+      cancelAnimationFrame(anim);
+      Object.assign(v, heading);
+      heading = null;
+    }
+    v.tx += px;
+    v.ty += py;
+    apply();
+  };
+  if (window.ResizeObserver)
+    new ResizeObserver(() => {
+      const s = size();
+      if (!s.width || !s.height) return; // hidden (the welcome page): keep the last size
+      // right after the tree was framed (opening it, as the window is still settling) it is framed again
+      if (lastSize && fitPos && performance.now() - fitAt < 1500) api.fit(fitPos);
+      else if (lastSize) moveBy((s.width - lastSize.width) / 2, (s.height - lastSize.height) / 2);
+      lastSize = s;
+    }).observe(svg);
+
+  const api = {
     centerOn(x, y, k = v.k, instant = false) {
       const r = size();
       const tx = r.width / 2 - x * k;
@@ -529,8 +559,12 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
         apply();
       } else animateTo(tx, ty, k);
     },
-    fit(pos) {
+    /** Frames everyone. `focus` ({x, y}): when everyone would only fit too small to read,
+     *  that person is shown in the middle at a readable size instead. */
+    fit(pos, focus = null) {
       if (!pos.size) return;
+      fitAt = performance.now();
+      fitPos = pos;
       const xs = [...pos.values()].map((p) => p.x);
       const ys = [...pos.values()].map((p) => p.y);
       const r = size();
@@ -542,11 +576,17 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       const top = Math.max(0, ...bars.map((e) => (e.getBoundingClientRect().bottom - box.top) / z)) + 6;
       const usable = r.height - 70 - top;
       const k = Math.min(1.2, Math.max(0.25, Math.min(r.width / w, usable / h)));
+      if (focus && k < 0.45) return api.centerOn(focus.x, focus.y, 0.7);
       const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
       const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
       const tx = r.width / 2 - cx * k;
       const ty = top + usable / 2 + 20 - cy * k;
       animateTo(tx, ty, k);
+    },
+    /** Moves the tree by (dx, dy) tree units at once, keeping the size: used when the layout
+     *  changes, so the person someone is looking at stays where they were on screen. */
+    shift(dx, dy) {
+      moveBy(dx * (heading ? heading.k : v.k), dy * (heading ? heading.k : v.k));
     },
     zoom(f) {
       const r = size();
@@ -560,4 +600,5 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       return { x: v.tx + x * v.k, y: v.ty + y * v.k, ...size() };
     },
   };
+  return api;
 }

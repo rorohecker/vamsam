@@ -219,10 +219,25 @@ export function planMerge(theirs) {
   }
 
   /* changed details of people, couples, links and photos you both have */
+  // Their copy can only speak for people it has. Someone in your tree they never had (or left out
+  // of a one-side copy) is never dropped from a couple, moved to other parents or detached by it.
+  const theyHave = (pid) => !pid || !!T.people[pid];
+  const seenRow = (table, mine, their) => {
+    if (table === 'unions') {
+      // partners only you have stay; anyone they have keeps their version
+      const keep = (mine.partners || []).filter((p) => !theyHave(p));
+      if (!keep.length) return their;
+      return { ...their, partners: [...new Set([...(their.partners || []), ...keep])] };
+    }
+    if (table === 'links' && (!theyHave(mine.child) || !theyHave(their.child))) return { ...their, child: mine.child, union: mine.union };
+    if (table === 'links' && their.union !== mine.union && !T.unions[their.union] && !S.unions[their.union]) return { ...their, union: mine.union };
+    if (table === 'media' && !theyHave(mine.person)) return { ...their, person: mine.person };
+    return their;
+  };
   for (const table of ['people', 'unions', 'links', 'media']) {
     for (const [id, mine] of Object.entries(S[table])) {
-      const their = T[table][id];
-      if (!their) continue;
+      if (!T[table][id]) continue;
+      const their = seenRow(table, mine, T[table][id]);
       const fields = changedFields(mine, their)
         .filter((k) => !HIDDEN.has(k))
         // shared files leave private fields out: missing there means "not shared", not "cleared"
@@ -275,11 +290,22 @@ export function planMerge(theirs) {
   const halfSeen = (table, mine) =>
     (table === 'unions' && (mine.partners || []).length < 2 && unseenChild(mine.id)) ||
     (table === 'links' && S.unions[mine.union] && !(S.unions[mine.union].partners || []).length && unseenChild(mine.union));
+  // A couple, parent link or photo is only removed when everyone it touches is in their copy:
+  // otherwise it was tidied away because someone was missing there, and removing it here would cut
+  // off a person they never had. (Removing a person themselves is a line of its own.)
+  const everyoneSeen = (table, id, mine) => {
+    if (table === 'unions')
+      return (mine.partners || []).every(theyHave) && Object.values(S.links).every((l) => l.union !== id || !S.people[l.child] || theyHave(l.child));
+    if (table === 'links') return theyHave(mine.child) && (S.unions[mine.union]?.partners || []).every(theyHave);
+    if (table === 'media') return theyHave(mine.person);
+    return true;
+  };
   for (const table of ['people', 'unions', 'links', 'media']) {
     for (const [id, when] of Object.entries(theirRemoved[table] || {})) {
       const mine = S[table][id];
       if (!mine || T[table][id]) continue;
       if (halfSeen(table, { id, ...mine })) continue;
+      if (!everyoneSeen(table, id, mine)) continue;
       // a plain family file has no media at all; only a media file that dropped one counts
       if (table === 'media' && !Object.keys(T.media).length) continue;
       const title =
@@ -425,6 +451,7 @@ export function applyMerge(plan) {
   const alias = new Map(on.filter((i) => i.kind === 'add' && i.table === 'people' && i.same && S.people[i.same]).map((i) => [i.id, i.same]));
   const T = alias.size ? withAliases(plan.theirs, alias) : plan.theirs;
   const done = { added: 0, changed: 0, removed: 0, joined: 0 };
+  const movedLinks = new Map(); // link id -> the parents it had before
   const bringBack = new Set();
 
   for (const it of on) {
@@ -446,6 +473,7 @@ export function applyMerge(plan) {
       done.added++;
     } else if (it.kind === 'change') {
       const row = S[it.table][it.id];
+      if (it.table === 'links') movedLinks.set(it.id, row.union);
       let any = false;
       for (const f of it.fields) {
         if (f.pick !== 'theirs') continue;
@@ -482,6 +510,11 @@ export function applyMerge(plan) {
     }
   }
 
+  // A child moved to parents whose couple was skipped stays with the parents they had
+  for (const [lid, was] of movedLinks) {
+    const l = S.links[lid];
+    if (l && !S.unions[l.union] && S.unions[was]) l.union = was;
+  }
   // Leave nothing pointing at people or couples that were skipped
   for (const u of Object.values(S.unions)) {
     const ok = (u.partners || []).filter((p) => S.people[p]);

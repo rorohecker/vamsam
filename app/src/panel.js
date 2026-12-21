@@ -604,3 +604,26 @@ function newerFields(p) {
   return `<div class="newer-fields"><p class="fine">From a newer version of Vamsam. Kept as they are; update to edit them.</p>
     <dl>${keys.map((k) => `<dt>${esc(labelOf(k))}</dt><dd>${esc(showValue(k, p[k]))}</dd>`).join('')}</dl></div>`;
 }
+
+/**
+ * Long names in the panel's heading (and long relationship words) step down in size, a little at
+ * a time, until every word fits on its line and the whole takes at most two lines, so a name is
+ * never broken in the middle of a word. Call after the panel is drawn, and when it changes width.
+ */
+export function fitPanelText(el) {
+  for (const [sel, max, min] of [['.p-title h2', 24, 15], ['.term', 28, 17]]) {
+    const t = el.querySelector(sel);
+    if (!t) continue;
+    t.style.fontSize = '';
+    if (!t.clientWidth) continue; // the panel is closed: fitted when it opens
+    t.style.overflowWrap = 'normal'; // let an over-long word show as overflow while measuring
+    const lh = 1.2;
+    const fits = (px) => t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().height <= px * lh * 2 + 2;
+    let px = max;
+    while (px > min && !fits(px)) {
+      px -= 1;
+      t.style.fontSize = px + 'px';
+    }
+    t.style.overflowWrap = '';
+  }
+}
