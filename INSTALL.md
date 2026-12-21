@@ -63,8 +63,8 @@ Turn on **Dad's side** or **Mum's side**, then:
 
 **Different versions of Vamsam are fine.** Files work both ways between older and newer copies
 of the app (locked files need 0.9 or newer). If a file was made with a newer version, Vamsam opens it, keeps every detail, and
-suggests updating so you can see them all. Vamsam checks for updates by itself
-(⋯ → **About & updates**).
+suggests updating so you can see them all. From 0.10 on, Vamsam installs updates by itself
+when it opens, so everyone stays on the same version.
 
 ## Comparing people and filtering
 
@@ -88,8 +88,10 @@ iPhone photos in HEIC format may need sharing as JPEG first (Photos → Share �
 ## Where your tree is kept
 
 Everything stays on your computer and saves as you go. Vamsam also keeps the 3 most recent full
-copies of each tree (**⋯ → Saved versions…**). To keep a copy somewhere else, use
-**⋯ → Save a backup file…** and put it on a USB stick or in Google Drive.
+copies of each tree (**⋯ → Saved versions…**). To keep copies somewhere else, turn on
+**⋯ → Automatic backups…** and pick a Google Drive, OneDrive or Dropbox folder, or a USB drive:
+each tree you open is backed up there once a day, and the last 10 are kept. To restore one, open it
+with **⋯ → Open a family file…**. **⋯ → Save a backup file…** makes a single copy by hand.
 
 ## Removing Vamsam
 
