@@ -316,4 +316,12 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Finder shortcut title uses ⌘ on a Mac; dragging the tree no longer selects names as text.
 - Pointer cancel clears a drag on the tree and the map (trackpad interruptions).
 
+## Done in 0.10.5
+- Clicking a family line no longer clears Dad's / Mum's side (empty parchment still does).
+- Mac: a trackpad pinch no longer zooms twice (gesture events own the pinch; trailing ctrl+wheel ignored).
+- On-tree tip uses Mac wording (two-finger slide / pinch) on a Mac.
+- Fold button count matches the tree's "+N" under a side filter.
+- Short windows: overview map sits above the horizontal zoom row instead of on top of it.
+- "Show the whole family" keeps clear of the overview map; search for someone off the current side says so.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

@@ -488,7 +488,9 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       // lines or pages (some mice) are turned into pixels
       const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
       if (e.ctrlKey) {
-        // a trackpad pinch: already smooth, so it follows the fingers directly
+        // a trackpad pinch as a wheel with Ctrl. On Safari/WebKit the same pinch also fires
+        // gesture events — while those own the pinch, ignore the wheel so it isn't applied twice
+        if (MAC && gesturing) return;
         stopZoom();
         cancelAnimationFrame(anim);
         zoomAt(Math.exp(-dy * (MAC ? 0.01 : 0.006)), x, y);
@@ -505,19 +507,29 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   );
   // the Mac app runs on Safari's engine, which reports a trackpad pinch as gesture events
   let pinch = 1;
+  let gesturing = false;
+  let gestureClear = 0;
   svg.addEventListener('gesturestart', (e) => {
     e.preventDefault();
     pinch = 1;
+    gesturing = true;
+    clearTimeout(gestureClear);
   });
   svg.addEventListener('gesturechange', (e) => {
     e.preventDefault();
+    gesturing = true;
     stopZoom();
     cancelAnimationFrame(anim);
     const { r, z } = screen();
     zoomAt(e.scale / pinch, (e.clientX - r.left) / z, (e.clientY - r.top) / z);
     pinch = e.scale;
   });
-  svg.addEventListener('gestureend', (e) => e.preventDefault());
+  svg.addEventListener('gestureend', (e) => {
+    e.preventDefault();
+    // trailing ctrl+wheel events from the same pinch arrive just after gestureend
+    clearTimeout(gestureClear);
+    gestureClear = setTimeout(() => (gesturing = false), 120);
+  });
 
   let drag = null;
   svg.addEventListener('pointerdown', (e) => {
@@ -547,7 +559,9 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       if (unfold) onUnfold?.(unfold.dataset.id);
       const hit = drag.target.closest?.('.hit');
       if (hit) onTap(hit.dataset.id);
-      if (!add && !hit && !unfold) onEmptyTap?.();
+      // a click on a family line is not empty space: don’t clear Dad’s / Mum’s side
+      const onLine = drag.target.closest?.('#l-edges');
+      if (!add && !hit && !unfold && !onLine) onEmptyTap?.();
     }
     drag = null;
     svg.classList.remove('is-dragging');
@@ -628,9 +642,11 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       const bars = [...document.querySelectorAll('.stage-top > *')].filter((e) => !e.hidden && e.offsetParent);
       const top = Math.max(0, ...bars.map((e) => (e.getBoundingClientRect().bottom - box.top) / z)) + 6;
       const usable = r.height - 70 - top;
-      // the zoom buttons stand at the right: keep the family left of them (when there's room to)
-      const zb = document.querySelector('.stage .zoom');
-      const right = zb?.offsetParent ? (box.right - zb.getBoundingClientRect().left) / z + 8 : 0;
+      // the zoom buttons and overview map stand at the right: keep the family left of them
+      const rightChrome = [...document.querySelectorAll('.stage .zoom, .stage .minimap')].filter((e) => !e.hidden && e.offsetParent);
+      const right = rightChrome.length
+        ? Math.max(...rightChrome.map((e) => (box.right - e.getBoundingClientRect().left) / z)) + 8
+        : 0;
       const wide = right && r.width - right > r.width * 0.75 ? r.width - right : r.width;
       const k = Math.min(1.2, Math.max(0.25, Math.min(wide / w, usable / h)));
       if (focus && k < 0.45) return api.centerOn(focus.x, focus.y, 0.7);

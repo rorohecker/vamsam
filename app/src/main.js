@@ -333,7 +333,10 @@ function renderPanelNow(sides = computeSides(selfId())) {
       const id = ui.selected;
       if (!id || !P(id)) return null;
       const folded = foldsHere().has(id);
-      const count = hiddenBy(id).size;
+      // same count the tree’s "+N" uses: people actually hidden from (or removable from) this view
+      const count = folded
+        ? ui.foldCounts?.get(id) || 0
+        : [...hiddenBy(id)].filter((x) => ui.pos.has(x)).length;
       return count ? { folded, count } : null;
     })(),
     confirm: confirmBox,
@@ -462,8 +465,13 @@ function select(id, center = false) {
   ui.selected = id;
   renderAll();
   const p = ui.pos.get(id);
-  if (center && p) viewport.centerOn(p.x, p.y);
-  else if (p) keepClear(id);
+  if (!p) {
+    if (ui.side)
+      toast(`${shortName(P(id))} isn’t on the side being shown. Click empty space (or press Esc) to see everyone.`);
+    return;
+  }
+  if (center) viewport.centerOn(p.x, p.y);
+  else keepClear(id);
 }
 
 /** Someone picked under the buttons, the map or the bars over the tree is brought into the open. */
@@ -476,7 +484,7 @@ function keepClear(id) {
   const k = viewport.view().k;
   const r = 44 * k; // the circle and its wash
   const me = { l: box.left + (at.x - r) * z, r: box.left + (at.x + r) * z, t: box.top + (at.y - r) * z, b: box.top + (at.y + r) * z };
-  const covers = [...document.querySelectorAll('.stage .zoom, .stage .minimap, .stage .legend-box, .stage-top > *')]
+  const covers = [...document.querySelectorAll('.stage .zoom, .stage .minimap, .stage .legend-box, .stage-top > *, .panel-open')]
     .filter((e) => !e.hidden && e.offsetParent)
     .map((e) => e.getBoundingClientRect())
     .some((c) => c.left < me.r && c.right > me.l && c.top < me.b && c.bottom > me.t);
@@ -3056,6 +3064,8 @@ window.addEventListener('resize', () => {
 if (IS_MAC) {
   document.querySelectorAll('kbd').forEach((k) => (k.textContent = k.textContent.replace(/^Ctrl/, '⌘')));
   document.querySelectorAll('[title*="Ctrl"]').forEach((el) => (el.title = el.title.replace(/Ctrl\+/g, '⌘')));
+  const tip = $('.hint-line');
+  if (tip?.dataset.hintMac) tip.textContent = tip.dataset.hintMac;
 }
 
 (async () => {
