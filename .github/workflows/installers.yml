@@ -42,16 +42,22 @@ jobs:
 
       # Both machines publish into the same release. Create it first so they don't both try
       # at once and the Mac build then fails with "already_exists" after it has finished.
+      # Always bash: the default on windows-latest is PowerShell, which breaks this script.
       - name: Make sure the GitHub release exists
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          notes="**Windows:** download \`Vamsam_<version>_x64-setup.exe\`.
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --title "Vamsam ${tag#v}" \
+              --notes "**Windows:** download \`Vamsam_<version>_x64-setup.exe\`.
           **Mac:** download \`Vamsam_<version>_universal.dmg\`.
           First time? See the install guide: https://github.com/rorohecker/vamsam/blob/main/INSTALL.md
-          Already installed? Vamsam updates itself."
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "Vamsam ${tag#v}" --notes "$notes" || gh release view "$tag"
+          Already installed? Vamsam updates itself." || true
+          fi
+          gh release view "$tag"
 
       - uses: tauri-apps/tauri-action@v0
         env:
