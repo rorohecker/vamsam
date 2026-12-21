@@ -726,3 +726,20 @@ body.easy-see .t-name { font-size: 18px; stroke-width: 5px; }
 body.easy-see .t-init { font-size: 30px; }
 body.easy-see :focus-visible { outline-width: 3px; outline-offset: 3px; }
 body.easy-see .hint, body.easy-see .fine, body.easy-see .sub, body.easy-see .path { color: var(--ink-2); }
+
+/* overview map: beside the zoom buttons */
+.minimap { position: absolute; right: 86px; bottom: 20px; width: 150px; height: 96px; background: rgb(247 243 235 / .9); border: 1px solid var(--line); cursor: pointer; touch-action: none; }
+.minimap[hidden] { display: none; }
+/* folded branch: "+N" under the person */
+.unfold { cursor: pointer; }
+.t-fold { font: 700 12px var(--gothic); text-anchor: middle; pointer-events: none; }
+.fold-btn { display: block; margin-top: 10px; text-align: left; }
+/* whose sides the side buttons are */
+.side-whose { max-width: 150px; padding: 0 10px; border-right: 1px solid var(--line); font: 700 12px var(--mincho); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-whose { display: block; line-height: 32px; }
+.side-whose[hidden] { display: none; }
+/* Amavasai and thithi in Coming up */
+.bday-row { display: flex; gap: 16px; align-items: center; width: 100%; padding: 10px 6px; }
+.bday-list li.amavasai { background: rgb(30 27 23 / .04); }
+.bday-who .special { margin-left: 6px; padding: 0 6px; border-radius: 3px; background: var(--seal); color: #f7f1e6; font: 700 10px var(--gothic); letter-spacing: .05em; vertical-align: middle; }
+.thithi-line .unsure { color: var(--seal); }

@@ -170,3 +170,87 @@ export function nextStarBirthday(nakshatra, tamilMonth, today = new Date()) {
   }
   return null;
 }
+
+/* ---------------- thithi (lunar day) and Amavasai ---------------- */
+// A thithi is each 12° the moon gains on the sun: 30 in a lunar month. 0–14 waxing (valarpirai),
+// 15–29 waning (theipirai); 14 is Pournami (full moon), 29 Amavasai (new moon). As with stars,
+// the day is the one whose sunrise (6 am on this computer's clock) falls in it.
+
+export const TITHIS = [
+  ['Prathamai', 'பிரதமை'], ['Dwitiyai', 'துவிதியை'], ['Thiruthiyai', 'திருதியை'], ['Chathurthi', 'சதுர்த்தி'],
+  ['Panchami', 'பஞ்சமி'], ['Sashti', 'சஷ்டி'], ['Sapthami', 'சப்தமி'], ['Ashtami', 'அஷ்டமி'], ['Navami', 'நவமி'],
+  ['Dasami', 'தசமி'], ['Ekadasi', 'ஏகாதசி'], ['Dwadasi', 'துவாதசி'], ['Thrayodasi', 'திரயோதசி'],
+  ['Chathurdasi', 'சதுர்த்தசி'],
+];
+export const PAKSHA = [['Valarpirai', 'வளர்பிறை'], ['Theipirai', 'தேய்பிறை']];
+
+/** 0–29. The sun–moon gap is the same in sidereal and tropical terms (the ayanamsa cancels). */
+export const tithiAt = (date) => Math.floor(norm(moonLongitude(date) - sunLongitude(date)) / 12);
+
+/** "Theipirai Dasami", "Pournami", "Amavasai" (and Tamil). */
+export function tithiName(t) {
+  if (t === 14) return ['Pournami', 'பௌர்ணமி'];
+  if (t === 29) return ['Amavasai', 'அமாவாசை'];
+  const p = PAKSHA[t < 15 ? 0 : 1];
+  const n = TITHIS[t % 15];
+  return [`${p[0]} ${n[0]}`, `${p[1]} ${n[1]}`];
+}
+
+const sunrise = (y, m, d) => new Date(y, m, d, 6, 0);
+/** Is the thithi the same two hours either side of sunrise? If not, a panchangam should settle it. */
+const steadyAt = (at) => tithiAt(new Date(at - 2 * 3600e3)) === tithiAt(new Date(+at + 2 * 3600e3));
+
+/**
+ * The days in which thithi `t` holds at sunrise, from `from` for `days` days. When the thithi
+ * begins and ends between two sunrises (it never holds at one), the day it begins on counts.
+ * Returns [{ date, month (Tamil), sure }].
+ */
+export function tithiDays(t, from = new Date(), days = 90) {
+  const out = [];
+  const y = from.getFullYear();
+  const m = from.getMonth();
+  const d0 = from.getDate();
+  let prev = tithiAt(sunrise(y, m, d0 - 1));
+  for (let i = 0; i <= days; i++) {
+    const at = sunrise(y, m, d0 + i);
+    const cur = tithiAt(at);
+    const skipped = cur === (t + 1) % 30 && prev === (t + 29) % 30; // came and went overnight
+    const hit = cur === t || skipped;
+    if (hit) {
+      const date = skipped ? sunrise(y, m, d0 + i - 1) : at;
+      if (i > 0 || !skipped) out.push({ date: new Date(date.getFullYear(), date.getMonth(), date.getDate()), month: tamilMonthAt(date), sure: !skipped && steadyAt(at) });
+    }
+    prev = cur;
+  }
+  return out;
+}
+
+/** Amavasai days ahead: [{ date, month, sure, special: 'Thai' | 'Aadi' | 'Mahalaya' | null }]. */
+export function amavasaiDays(from = new Date(), days = 90) {
+  const SPECIAL = { 9: 'Thai', 3: 'Aadi', 5: 'Mahalaya' };
+  // two sunrises can both fall in a long Amavasai: the first one counts
+  return tithiDays(29, from, days)
+    .filter((x, i, a) => !i || x.date - a[i - 1].date > 2 * 86400000)
+    .map((x) => ({ ...x, special: SPECIAL[x.month] || null }));
+}
+
+/**
+ * The thithi someone passed away on, and the Tamil month: what a yearly remembrance (thithi /
+ * sraddham) follows. Needs the full date. Without a time of day, sunrise is assumed, in
+ * Indian time as for births, and it is marked unsure if the thithi changed that day.
+ */
+export function deathTithi(died) {
+  const { y, m, d } = parseDate(died);
+  if (!y || !m || !d) return null;
+  const at = new Date(Date.UTC(y, m - 1, d, 6, 0) - 5.5 * 3600e3);
+  const t = tithiAt(at);
+  const end = new Date(+at + 20 * 3600e3);
+  return { tithi: t, month: tamilMonthAt(at), sure: tithiAt(end) === t };
+}
+
+/** The next yearly remembrance day: that thithi within that Tamil month. { date, days, sure } */
+export function nextTithiDay(tithi, month, today = new Date()) {
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const hit = tithiDays(tithi, t0, 400).find((x) => x.month === month);
+  return hit ? { date: hit.date, days: Math.round((hit.date - t0) / 86400000), sure: hit.sure } : null;
+}

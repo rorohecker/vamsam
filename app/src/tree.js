@@ -310,6 +310,14 @@ export function drawTree(world, ctx) {
           `<text class="t-seal" x="${x + 30}" y="${y - 30}">${esc(initial(p))}</text></g>`,
       );
     }
+    const folded = ctx.folded?.get(id);
+    if (folded)
+      ties.push(
+        `<g class="unfold" data-id="${esc(id)}" role="button" tabindex="0" aria-label="Show ${esc(shortName(p))}’s branch again (${folded} hidden)">` +
+          `<title>${folded} hidden under ${esc(shortName(p))}. Click to show them</title>` +
+          `<rect x="${x - 22}" y="${y + R + 34}" width="44" height="20" rx="10" fill="#F4EFE4" stroke="${ink}" stroke-width="1.4"/>` +
+          `<text class="t-fold" x="${x}" y="${y + R + 48}" fill="${ink}">+${folded}</text></g>`,
+      );
     hits.push(
       `<circle class="hit" data-id="${esc(id)}" cx="${x}" cy="${y}" r="40" tabindex="0" role="button" aria-label="${esc(shortName(p))}"><title>${esc(shortName(p))}</title></circle>`,
     );
@@ -333,7 +341,7 @@ export function drawTree(world, ctx) {
 
 /* ---------------- pan & zoom ---------------- */
 
-export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap }) {
+export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap, onUnfold, onView }) {
   const v = { tx: 0, ty: 0, k: 1 };
   // While the tree moves, the ink-brush filters are paused (they are by far the slowest thing to
   // draw, and redrawing them at every step made zooming judder); they come back once it rests.
@@ -347,6 +355,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   const write = () => {
     moving();
     world.setAttribute('transform', `translate(${v.tx} ${v.ty}) scale(${v.k})`);
+    onView?.();
   };
   /** Draws the current view at the next frame: many mouse events in one frame draw once. */
   let queued = 0;
@@ -499,9 +508,11 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     if (drag && !drag.moved) {
       const add = drag.target.closest?.('.add-parents');
       if (add) onAddParents?.(add.dataset.id);
+      const unfold = drag.target.closest?.('.unfold');
+      if (unfold) onUnfold?.(unfold.dataset.id);
       const hit = drag.target.closest?.('.hit');
       if (hit) onTap(hit.dataset.id);
-      if (!add && !hit) onEmptyTap?.();
+      if (!add && !hit && !unfold) onEmptyTap?.();
     }
     drag = null;
     svg.classList.remove('is-dragging');
@@ -515,6 +526,11 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     if (add && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       onAddParents?.(add.dataset.id);
+    }
+    const unfold = e.target.closest?.('.unfold');
+    if (unfold && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      onUnfold?.(unfold.dataset.id);
     }
     const hit = e.target.closest?.('.hit');
     if (hit && (e.key === 'Enter' || e.key === ' ')) {
@@ -575,11 +591,15 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       const bars = [...document.querySelectorAll('.stage-top > *')].filter((e) => !e.hidden && e.offsetParent);
       const top = Math.max(0, ...bars.map((e) => (e.getBoundingClientRect().bottom - box.top) / z)) + 6;
       const usable = r.height - 70 - top;
-      const k = Math.min(1.2, Math.max(0.25, Math.min(r.width / w, usable / h)));
+      // the zoom buttons stand at the right: keep the family left of them (when there's room to)
+      const zb = document.querySelector('.stage .zoom');
+      const right = zb?.offsetParent ? (box.right - zb.getBoundingClientRect().left) / z + 8 : 0;
+      const wide = right && r.width - right > r.width * 0.75 ? r.width - right : r.width;
+      const k = Math.min(1.2, Math.max(0.25, Math.min(wide / w, usable / h)));
       if (focus && k < 0.45) return api.centerOn(focus.x, focus.y, 0.7);
       const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
       const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
-      const tx = r.width / 2 - cx * k;
+      const tx = wide / 2 - cx * k;
       const ty = top + usable / 2 + 20 - cy * k;
       animateTo(tx, ty, k);
     },
@@ -596,6 +616,10 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       return v.k;
     },
     /** Where a tree point currently sits, in the SVG's own pixels. */
+    /** The current view: { tx, ty, k, width, height } (where an animation is heading, if one runs). */
+    view() {
+      return { ...(heading || v), ...size() };
+    },
     toView(x, y) {
       return { x: v.tx + x * v.k, y: v.ty + y * v.k, ...size() };
     },

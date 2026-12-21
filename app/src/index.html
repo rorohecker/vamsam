@@ -72,6 +72,8 @@
         <button data-menu="whoami">Change who I am…</button>
         <button data-menu="bdays">Upcoming birthdays…</button>
         <button data-menu="links">Check family links…</button>
+        <button data-menu="unnamed" id="menu-unnamed" hidden>People without a name…</button>
+        <button data-menu="backup" id="menu-backup"><span>Automatic backups…</span><small class="menu-sub">off</small></button>
         <hr>
         <div class="menu-row" role="group" aria-label="Text size"><span>Text size</span>
           <button data-size="-1" aria-label="Smaller text">A−</button>
@@ -148,6 +150,7 @@
       <div><svg width="28" height="8" aria-hidden="true"><path d="M1 4H27" stroke="#B8321E" stroke-width="3.5"/></svg>How they’re related to you</div>
     </div></details>
 
+    <canvas class="minimap" id="minimap" hidden role="img" aria-label="Overview map of the whole family: click to move there" title="The whole family. Click or drag to move there."></canvas>
     <div class="zoom">
       <button class="sq-btn" data-zoom="in" aria-label="Zoom in">+</button>
       <button class="sq-btn" data-zoom="out" aria-label="Zoom out">−</button>

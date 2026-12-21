@@ -264,4 +264,21 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Sharing or copying one side of the family that is someone else's, not yours: a red "Not your side" note.
 - ⋯ → Easier to see: bigger names in the tree, darker text, nobody faded out (kept per computer).
 
+## Done in 0.10.0
+- Amavasai: every new moon in Coming up (Thai, Aadi and Mahalaya marked special), named in the month's
+  Tamil name, with your departed ancestors listed for tharpanam; a note on the day. Can be turned off there.
+- Thithi: for anyone who has passed with a full date, the thithi and Tamil month (panel) and the yearly
+  remembrance day (Coming up). Worked out like stars (sunrise on this computer's clock, India time for the
+  date of passing); flagged "check with a panchangam" when the thithi changes near sunrise.
+- Big trees: fold someone's branch away (panel button; "+N" under them shows it again; per tree, per
+  computer). Overview map in the corner when part of the family is off screen: click or drag to move.
+- People picked under the zoom buttons, map or bars are brought into view; "Show the whole family" keeps
+  the family left of the zoom buttons.
+- Long names: the search box shortens step by step; the side buttons show whose sides in their own label.
+- ⋯ → People without a name: everyone named "?" with how to find them (relationship, parents, partner);
+  picking one opens their name field. They also go last in Who am I.
+- ⋯ → Automatic backups: a folder you choose (Google Drive, OneDrive, USB…); a full backup of each tree you
+  open once a day, last 10 kept; a reminder once a month for trees without backups (Rust backup_to_folder).
+- Updates install by themselves when Vamsam opens (tree saved first), so the family stays on one version.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

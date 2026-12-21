@@ -111,6 +111,12 @@ const desktop = {
     const path = await T.dialog.open({ multiple: false, directory: false, filters: FILTERS });
     return path || null;
   },
+  async pickFolder(title) {
+    const path = await T.dialog.open({ multiple: false, directory: true, title });
+    return path || null;
+  },
+  /** A full backup of the open tree into `dir`, keeping that tree's newest `keep` there. */
+  backupToFolder: (dir, name, day, keep = 10) => inv('backup_to_folder', { dir, name, day, keep }),
   importPath: (path) => inv('import_tree', { path }),
   startupFile: () => inv('startup_file'),
   takeOpenedFile: () => inv('take_opened_file'),
@@ -260,6 +266,13 @@ const web = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     return a.download;
+  },
+  // the browser preview can't write to folders: a pretend folder, so the dialog can be tried
+  async pickFolder() {
+    return 'Browser preview folder';
+  },
+  async backupToFolder(dir, name, day) {
+    return `${dir}/${name} - backup ${day}.vamsam`;
   },
   pickFile() {
     return new Promise((resolve) => {

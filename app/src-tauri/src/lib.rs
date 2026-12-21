@@ -357,6 +357,60 @@ fn export_tree_in(app: &App, path: String, share: bool, stamp: Option<String>, m
     })
 }
 
+/* ---------- automatic backups ---------- */
+
+/// A name safe for a file on Windows and Mac: no path or reserved characters.
+fn safe_file_name(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c })
+        .collect();
+    let s = s.trim().trim_end_matches('.').trim().to_string();
+    if s.is_empty() { "Family tree".into() } else { s.chars().take(80).collect() }
+}
+
+/// Saves a full backup of the open tree (private notes, photos and recordings included) into
+/// `dir` as "<tree name> - backup <day>.vamsam", replacing today's, then keeps only the newest
+/// `keep` of that tree's backups there. Only files with exactly that name pattern are ever removed.
+fn backup_to_folder_in(app: &App, dir: String, name: String, day: String, keep: usize) -> Res<String> {
+    let dir = PathBuf::from(dir);
+    if !dir.is_dir() {
+        return Err("The backup folder can’t be found. Is the drive or Google Drive connected?".into());
+    }
+    if !day.chars().all(|c| c.is_ascii_digit() || c == '-') || day.len() > 10 {
+        return Err("Bad date".into());
+    }
+    let base = format!("{} - backup ", safe_file_name(&name));
+    let dest = dir.join(format!("{base}{day}.vamsam"));
+    let tmp = dir.join(format!(".{base}{day}.vamsam.part"));
+    with_cur!(app, c => Store::export_with(&c.conn, &tmp, false, true, None))?;
+    if dest.exists() {
+        fs::remove_file(&dest).map_err(e)?;
+    }
+    fs::rename(&tmp, &dest).map_err(e)?;
+    // the oldest of this tree's backups go, beyond `keep`
+    let mut mine: Vec<(String, PathBuf)> = fs::read_dir(&dir)
+        .map_err(e)?
+        .filter_map(|x| x.ok())
+        .filter_map(|x| {
+            let n = x.file_name().to_string_lossy().to_string();
+            let d = n.strip_prefix(&base)?.strip_suffix(".vamsam")?.to_string();
+            (d.len() == 10 && d.chars().all(|c| c.is_ascii_digit() || c == '-')).then(|| (d, x.path()))
+        })
+        .collect();
+    mine.sort();
+    let extra = mine.len().saturating_sub(keep.max(1));
+    for (_, p) in mine.into_iter().take(extra) {
+        let _ = fs::remove_file(p);
+    }
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn backup_to_folder(app: State<App>, dir: String, name: String, day: String, keep: usize) -> Res<String> {
+    backup_to_folder_in(&app, dir, name, day, keep)
+}
+
 /* ---------- side copies ---------- */
 
 /// A copy of one side of the open tree (`ids`: who is on it). `password`: its own family password;
@@ -729,7 +783,8 @@ pub fn run() {
             adopt_file_lock,
             branch_tree,
             read_tree,
-            tree_path
+            tree_path,
+            backup_to_folder
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Vamsam")
@@ -791,6 +846,28 @@ mod tests {
     fn file(app: &App, name: &str) -> String {
         app.store.root.join(name).to_string_lossy().to_string()
     }
+    #[test]
+    fn backups_go_to_the_folder_and_only_the_newest_are_kept() {
+        let app = computer("backup");
+        let id = app.store.create_tree("Narayan: family/tree?").unwrap();
+        open(&app, &id);
+        put(&app, "people", "p1", r#"{"id":"p1","given":"Rohun","notes":"private"}"#);
+        let dir = app.store.root.join("backups");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Holiday photos.vamsam"), b"not ours").unwrap();
+        for day in ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-03"] {
+            backup_to_folder_in(&app, dir.to_string_lossy().into(), "Narayan: family/tree?".into(), day.into(), 2).unwrap();
+        }
+        let mut names: Vec<String> = fs::read_dir(&dir).unwrap().map(|x| x.unwrap().file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["Holiday photos.vamsam", "Narayan  family tree - backup 2026-12-02.vamsam", "Narayan  family tree - backup 2026-12-03.vamsam"]);
+        // a backup is a whole tree, private notes included, that opens like any file
+        let p = dir.join("Narayan  family tree - backup 2026-12-03.vamsam").to_string_lossy().to_string();
+        assert!(people(&app, &p)[0].contains("private"));
+        assert!(backup_to_folder_in(&app, dir.join("missing").to_string_lossy().into(), "x".into(), "2026-12-04".into(), 2).is_err());
+        assert!(backup_to_folder_in(&app, dir.to_string_lossy().into(), "x".into(), "../../evil".into(), 2).is_err());
+    }
+
     fn people(app: &App, path: &str) -> Vec<String> {
         let mut v: Vec<String> = Store::read_file(&app.resolve(path).unwrap()).unwrap()["people"].iter().map(|r| r.1.clone()).collect();
         v.sort();

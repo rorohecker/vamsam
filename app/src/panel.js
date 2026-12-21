@@ -11,7 +11,7 @@ import { openTamilKeyboard } from './tamilkb.js';
 import { mediaSection, bindMedia } from './media.js';
 import { cropPhoto } from './crop.js';
 import { knownField, labelOf, show as showValue } from './merge.js';
-import { NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday, rasiOfPada, rasisOfStar, padasByRasi } from './astro.js';
+import { deathTithi, tithiName, NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday, rasiOfPada, rasisOfStar, padasByRasi } from './astro.js';
 
 const BLOOD = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
 const MORE_FIELDS = ['occupation', 'education', 'nativePlace', 'gothram', 'kulaDeivam', 'bloodGroup', 'languages', 'website', 'restingPlace'];
@@ -146,6 +146,7 @@ export function renderPanel(el, id, ctx) {
       <h2>${esc(fullName(p))}</h2>
       <p class="ta-name" lang="ta"${ctx.showTamil && p.nativeName ? '' : ' hidden'}>${esc(p.nativeName || '')}</p>
       ${sub ? `<p class="sub">${esc(sub)}</p>` : ''}
+      ${thithiLine(p, ctx.showTamil)}
       ${chips(p, status, ctx.showTamil)}
     </div>
   </div>
@@ -172,6 +173,15 @@ export function renderPanel(el, id, ctx) {
       <button class="btn" data-add="sibling">Sibling</button>
       <button class="btn" data-add="partner">Partner</button>
     </div>
+    ${
+      ctx.foldInfo
+        ? `<button class="text-btn fold-btn" data-act="fold">${
+            ctx.foldInfo.folded
+              ? `Show ${esc(shortName(p))}’s branch again (${ctx.foldInfo.count} hidden)`
+              : `Fold away ${esc(shortName(p))}’s branch (${ctx.foldInfo.count} ${ctx.foldInfo.count === 1 ? 'person' : 'people'}) to tidy the tree`
+          }</button>`
+        : ''
+    }
   </section>
 
   <details open>
@@ -490,6 +500,7 @@ function bind(el, id, ctx) {
     ctx.onChange(true);
   });
   el.querySelector('[data-act="whoami"]')?.addEventListener('click', () => ctx.onWhoAmI());
+  el.querySelector('[data-act="fold"]')?.addEventListener('click', () => ctx.onFold?.(id));
   el.querySelector('[data-act="setself"]')?.addEventListener('click', () => {
     setSelf(id);
     ctx.onChange(true);
@@ -626,4 +637,16 @@ export function fitPanelText(el) {
     }
     t.style.overflowWrap = '';
   }
+}
+
+/** For someone who has passed: the thithi and Tamil month their yearly remembrance follows. */
+function thithiLine(p, showTamil) {
+  if (p.living !== false) return '';
+  const t = deathTithi(p.died);
+  if (!t) return '';
+  const [en, ta] = tithiName(t.tithi);
+  const [men, mta] = TAMIL_MONTHS[t.month];
+  return `<p class="sub thithi-line" title="Worked out from the date they passed, at sunrise in India.${t.sure ? '' : ' The thithi changed that day: check with a panchangam.'}">Thithi: ${esc(men)} ${esc(en)}${
+    showTamil ? ` · <span lang="ta">${esc(mta)} ${esc(ta)}</span>` : ''
+  }${t.sure ? '' : ' <span class="unsure">(check)</span>'}</p>`;
 }

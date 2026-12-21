@@ -14,7 +14,7 @@ import { openAdd } from './add.js';
 import { loadSample } from './sample.js';
 import { dateInputs, readDate, daysUntil, ageOn, dayMonth, isApprox } from './dates.js';
 import { personStatus, starBirthday, starNames, fitPanelText } from './panel.js';
-import { NAKSHATRAS } from './astro.js';
+import { NAKSHATRAS, TAMIL_MONTHS, amavasaiDays, deathTithi, nextTithiDay, tithiName } from './astro.js';
 import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './tamilkb.js';
 import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
 import { openTutorial } from './tutorial.js';
@@ -37,6 +37,8 @@ const viewport = makeViewport(svg, world, {
   onDoubleTap: (id) => select(id, true),
   onAddParents: (id) => addRelative('parent', id),
   onEmptyTap: () => clearSide(),
+  onUnfold: (id) => toggleFold(id),
+  onView: () => drawMinimap(),
 });
 
 /* ---------------- small helpers ---------------- */
@@ -139,7 +141,57 @@ function visibleSet() {
     const { people } = familySide(b, ui.side);
     out = new Set([...out].filter((id) => people.has(id)));
   }
+  // folded branches: their people stay out of the drawing, counted on a "+N" under who holds them
+  ui.foldCounts = new Map();
+  for (const f of foldsHere()) {
+    if (!out.has(f)) continue;
+    let n = 0;
+    for (const id of hiddenBy(f)) if (out.delete(id)) n++;
+    if (n) ui.foldCounts.set(f, n);
+    if (!out.has(ui.selected) && hiddenBy(f).has(ui.selected)) ui.selected = f; // picked, then folded away
+  }
   return out;
+}
+
+/* ---------------- folding a branch away ---------------- */
+// For big trees: someone's children, grandchildren and their husbands and wives can be folded
+// away under them, and shown again with a click. Remembered per tree on this computer.
+
+const foldsHere = () => new Set(((L.foldByTree || {})[tree.id] || []).filter((id) => P(id)));
+/** Who folding `id` hides: their descendants, and partners who only belong through them. */
+function hiddenBy(id) {
+  const desc = descendantsOf([id]);
+  desc.delete(id);
+  const out = new Set(desc);
+  for (const d of desc)
+    for (const { id: q } of partnersOf(d)) {
+      if (q === id || desc.has(q) || parentsOf(q).length) continue; // has a family of their own here
+      if (partnersOf(q).some((x) => x.id !== id && !desc.has(x.id))) continue;
+      out.add(q);
+    }
+  return out;
+}
+function setFolds(set) {
+  setSetting('foldByTree', { ...(L.foldByTree || {}), [tree.id]: [...set] });
+}
+function toggleFold(id) {
+  const f = foldsHere();
+  if (f.has(id)) f.delete(id);
+  else {
+    if (!hiddenBy(id).size) return;
+    f.add(id);
+    if (hiddenBy(id).has(ui.selected)) ui.selected = id;
+  }
+  setFolds(f);
+  renderAll();
+}
+/** Someone picked who is inside a folded branch: that branch opens. */
+function revealPerson(id) {
+  const f = foldsHere();
+  let changed = false;
+  for (const x of [...f]) if (hiddenBy(x).has(id)) f.delete(x), (changed = true);
+  if (changed) setFolds(f);
+  return changed;
 }
 
 /**
@@ -197,8 +249,9 @@ function renderTree() {
   const from = fromId();
   const rel = from && ui.selected ? relate(from, ui.selected, from === self) : null;
   const close = closeFamily(ui.selected);
-  drawTree(world, { easy: !!L.easySee, pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
+  drawTree(world, { easy: !!L.easySee, folded: ui.foldCounts, pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
   renderRelKey(close, (rel?.path || []).length > 1);
+  drawMinimap();
   return sides;
 }
 
@@ -272,6 +325,14 @@ function renderPanelNow(sides = computeSides(selfId())) {
       renderAll();
     },
     onWhoAmI: () => openWhoAmI(),
+    onFold: toggleFold,
+    foldInfo: (() => {
+      const id = ui.selected;
+      if (!id || !P(id)) return null;
+      const folded = foldsHere().has(id);
+      const count = hiddenBy(id).size;
+      return count ? { folded, count } : null;
+    })(),
     confirm: confirmBox,
     toast,
   });
@@ -296,6 +357,9 @@ function renderFinder() {
     if (over()) inp.style.fontSize = '12.5px';
     // still too long (narrow window): keep the family name, shorten the given name to its initial
     if (over() && sp.given && sp.family) inp.value = `${sp.given[0]}. ${sp.family}`;
+    // still too long: just the given name, then a smaller size (the full name is on hover)
+    if (over() && sp.given) inp.value = sp.given;
+    if (over()) inp.style.fontSize = '11.5px';
   }
   const compare = !!fromId();
   $('#finder-prefix').textContent = compare ? 'How is' : 'Find';
@@ -312,6 +376,17 @@ function renderFinder() {
   const whose = base && !mine ? `${shortName(P(base))}’s ` : '';
   const { father, mother } = base ? fatherMother(base) : {};
   $('#side-pills').hidden = !base;
+  // whose sides these are, in its own label that can shorten, so a long name can't push the buttons off
+  let whoEl = $('#side-whose');
+  if (!whoEl) {
+    whoEl = document.createElement('span');
+    whoEl.id = 'side-whose';
+    whoEl.className = 'side-whose';
+    $('#side-pills').prepend(whoEl);
+  }
+  whoEl.hidden = !whose;
+  whoEl.textContent = whose ? `${shortName(P(base))}’s` : '';
+  whoEl.title = whose ? `The sides of ${fullName(P(base))}’s family` : '';
   $('#side-pills').querySelectorAll('[data-side]').forEach((b) => {
     const s = b.dataset.side;
     const missing = (s === 'dad' && !father) || (s === 'mum' && !mother);
@@ -322,7 +397,7 @@ function renderFinder() {
       : s && s === ui.side
         ? 'Stays on while you pick or add people. Click empty space (or press Esc) to see everyone.'
         : '';
-    b.textContent = s ? `${whose}${whose ? (s === 'dad' ? 'dad’s' : 'mum’s') : s === 'dad' ? 'Dad’s' : 'Mum’s'} side` : 'Both sides';
+    b.textContent = s ? `${s === 'dad' ? 'Dad’s' : 'Mum’s'} side` : 'Both sides';
   });
 }
 
@@ -380,12 +455,89 @@ function renderAll() {
 
 function select(id, center = false) {
   if (!P(id)) return;
+  if (revealPerson(id)) center = true; // they were inside a folded branch
   ui.selected = id;
   renderAll();
-  if (center) {
-    const p = ui.pos.get(id);
-    if (p) viewport.centerOn(p.x, p.y);
+  const p = ui.pos.get(id);
+  if (center && p) viewport.centerOn(p.x, p.y);
+  else if (p) keepClear(id);
+}
+
+/** Someone picked under the buttons, the map or the bars over the tree is brought into the open. */
+function keepClear(id) {
+  const p = ui.pos.get(id);
+  const at = p && viewport.toView(p.x, p.y);
+  if (!at) return;
+  const box = svg.getBoundingClientRect();
+  const z = box.width / (svg.clientWidth || box.width) || 1;
+  const k = viewport.view().k;
+  const r = 44 * k; // the circle and its wash
+  const me = { l: box.left + (at.x - r) * z, r: box.left + (at.x + r) * z, t: box.top + (at.y - r) * z, b: box.top + (at.y + r) * z };
+  const covers = [...document.querySelectorAll('.stage .zoom, .stage .minimap, .stage .legend-box, .stage-top > *')]
+    .filter((e) => !e.hidden && e.offsetParent)
+    .map((e) => e.getBoundingClientRect())
+    .some((c) => c.left < me.r && c.right > me.l && c.top < me.b && c.bottom > me.t);
+  const off = me.l < box.left || me.r > box.right || me.t < box.top || me.b > box.bottom;
+  if (covers || off) viewport.centerOn(p.x, p.y);
+}
+
+/* ---------------- overview map ---------------- */
+// A small map of the whole family in the corner, with a frame showing the part on screen. It
+// appears only when some of the family is out of view. Click or drag on it to move there.
+const mini = $('#minimap');
+let miniFrame = null;
+function drawMinimap() {
+  if (!mini || $('#shell').hidden) return;
+  const pos = ui.pos;
+  const v = viewport.view();
+  if (!pos.size || !v.width) return (mini.hidden = true);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of pos.values()) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y0 = Math.min(y0, p.y)), (y1 = Math.max(y1, p.y));
+  x0 -= 60, x1 += 60, y0 -= 60, y1 += 90;
+  // the part of the tree on screen, in tree units
+  const vx0 = -v.tx / v.k, vy0 = -v.ty / v.k, vx1 = (v.width - v.tx) / v.k, vy1 = (v.height - v.ty) / v.k;
+  const allIn = x0 >= vx0 && x1 <= vx1 && y0 >= vy0 && y1 <= vy1;
+  mini.hidden = allIn || pos.size < 8 || v.width < 640; // a narrow window has no room for it
+  if (mini.hidden) return;
+  const W = mini.clientWidth || 180, H = mini.clientHeight || 120;
+  const dpr = window.devicePixelRatio || 1;
+  if (mini.width !== Math.round(W * dpr)) (mini.width = Math.round(W * dpr)), (mini.height = Math.round(H * dpr));
+  const s = Math.min((W - 12) / (x1 - x0), (H - 12) / (y1 - y0));
+  const ox = (W - (x1 - x0) * s) / 2 - x0 * s;
+  const oy = (H - (y1 - y0) * s) / 2 - y0 * s;
+  miniFrame = { s, ox, oy };
+  const c = mini.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, W, H);
+  const self = selfId();
+  for (const [id, p] of pos) {
+    c.fillStyle = id === ui.selected || id === self ? '#B8321E' : '#3b362e';
+    const big = id === ui.selected || id === self;
+    c.beginPath();
+    c.arc(p.x * s + ox, p.y * s + oy, big ? 3.2 : 1.8, 0, 7);
+    c.fill();
   }
+  c.strokeStyle = '#B8321E';
+  c.lineWidth = 1.5;
+  c.strokeRect(vx0 * s + ox, vy0 * s + oy, (vx1 - vx0) * s, (vy1 - vy0) * s);
+}
+if (mini) {
+  const go = (e, instant) => {
+    if (!miniFrame) return;
+    const r = mini.getBoundingClientRect();
+    const z = r.width / (mini.clientWidth || r.width) || 1;
+    const x = ((e.clientX - r.left) / z - miniFrame.ox) / miniFrame.s;
+    const y = ((e.clientY - r.top) / z - miniFrame.oy) / miniFrame.s;
+    viewport.centerOn(x, y, viewport.view().k, instant);
+  };
+  let dragging = false;
+  mini.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    mini.setPointerCapture(e.pointerId);
+    go(e, false);
+  });
+  mini.addEventListener('pointermove', (e) => dragging && go(e, true));
+  mini.addEventListener('pointerup', () => (dragging = false));
 }
 
 function centerOnMe() {
@@ -411,6 +563,7 @@ async function show(id, { ask = true } = {}) {
   renderAll();
   fitSoon();
   checkLinked().catch((e) => console.error('linked trees', e));
+  setTimeout(() => autoBackup().catch((e) => console.error('backup', e)), 4000);
   if (tree.newer) newerNotice(tree.newer);
   else if (ask && !selfId() && Object.keys(S.people).length && !(L.skipWhoAmI || {})[id]) openWhoAmI(true);
   else if (ask) offerParentFixes(true);
@@ -971,7 +1124,7 @@ async function openTrees() {
 function openWhoAmI(firstTime = false) {
   const d = $('#whoami-dialog');
   const cur = selfId();
-  const people = Object.values(S.people).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  const people = Object.values(S.people).sort((a, b) => unnamed(a) - unnamed(b) || fullName(a).localeCompare(fullName(b)));
   d.innerHTML = `
     <form method="dialog">
       <h2 id="whoami-title">Who are you in this tree?</h2>
@@ -1109,6 +1262,20 @@ function upcoming(ahead = 60) {
     if (n && n.days <= ahead)
       out.push({ kind: 'anniversary', ids: u.partners, days: n.days, date: dayMonth(u.since), turning: ageOn(u.since, new Date(n.year, 11, 31)) });
   }
+  // yearly remembrance (thithi) of those who have passed, by the Tamil lunar day
+  for (const p of Object.values(S.people)) {
+    if (p.living !== false) continue;
+    const t = deathTithi(p.died);
+    const n = t && cachedDay(`t|${t.tithi}|${t.month}`, () => nextTithiDay(t.tithi, t.month));
+    if (n && n.days <= ahead)
+      out.push({ kind: 'thithi', ids: [p.id], days: n.days, date: shortDay(n.date), tithi: t, sure: n.sure && t.sure });
+  }
+  // Amavasai (new moon): a day to remember the family's departed
+  if (L.showAmavasai !== false)
+    for (const a of cachedDay(`a|${ahead}`, () => amavasaiDays(new Date(), ahead))) {
+      const days = Math.round((a.date - new Date(new Date().toDateString())) / 86400000);
+      if (days >= 0 && days <= ahead) out.push({ kind: 'amavasai', ids: [], days, date: shortDay(a.date), month: a.month, special: a.special, sure: a.sure });
+    }
   const t0 = new Date();
   for (const b of out) {
     // one key per occasion (who, what, which day), so "seen" is remembered until the next one
@@ -1116,6 +1283,37 @@ function upcoming(ahead = 60) {
     b.key = `${b.kind}:${b.ids.join('+')}:${on.getFullYear()}-${on.getMonth() + 1}-${on.getDate()}`;
   }
   return out.sort((a, b) => a.days - b.days);
+}
+
+// moon days only change with the date: worked out once a day, not on every click
+const dayCache = new Map();
+function cachedDay(key, fn) {
+  const k = `${new Date().toDateString()}|${key}`;
+  if (!dayCache.has(k)) {
+    if (dayCache.size > 500) dayCache.clear();
+    dayCache.set(k, fn());
+  }
+  return dayCache.get(k);
+}
+const shortDay = (d) => dayMonth(`--${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+/** "Aadi Amavasai" (and Tamil), with the special ones named. */
+function amavasaiName(b, tamil = L.showTamil !== false) {
+  const [m, mt] = TAMIL_MONTHS[b.month];
+  const en = b.special === 'Mahalaya' ? 'Mahalaya Amavasai' : `${m} Amavasai`;
+  const ta = b.special === 'Mahalaya' ? 'மகாளய அமாவாசை' : `${mt} அமாவாசை`;
+  return tamil ? `${en} · ${ta}` : en;
+}
+/** The departed among your ancestors (parents, grandparents and further), nearest first. */
+function departedAncestors() {
+  const self = selfId();
+  if (!self) return [];
+  const gen = new Map([[self, 0]]);
+  const q = [self];
+  while (q.length) {
+    const c = q.shift();
+    for (const x of parentsOf(c)) if (x.type !== 'step' && !gen.has(x.id)) gen.set(x.id, gen.get(c) + 1), q.push(x.id);
+  }
+  return [...gen.keys()].filter((id) => id !== self && P(id)?.living === false).sort((a, b) => gen.get(a) - gen.get(b));
 }
 
 /** The red number counts occasions in the next two weeks that you haven't looked at yet. */
@@ -1129,8 +1327,8 @@ function renderBirthdayBadge() {
   badge.textContent = fresh;
   const today = soon.filter((b) => b.days === 0).length;
   $('#bday-btn').title = soon.length
-    ? `${plural(soon.length, 'birthday or anniversary', 'birthdays and anniversaries')} in the next two weeks${today ? ` (${today} today)` : ''}`
-    : 'Upcoming birthdays';
+    ? `${plural(soon.length, 'day', 'days')} to remember in the next two weeks${today ? ` (${today} today)` : ''}`
+    : 'Coming up: birthdays, anniversaries, Amavasai';
   $('#bday-btn').classList.toggle('has-today', !!today);
 }
 function markBirthdaysSeen() {
@@ -1142,14 +1340,22 @@ function markBirthdaysSeen() {
 /** Once a day per tree: a note when it's someone's birthday or anniversary today. */
 function greetToday() {
   if (!tree) return;
+  if (!$('dialog[open]')) setTimeout(nudgeBackup, 6000);
   const today = upcoming(0).filter((b) => b.days === 0);
   const stamp = new Date().toDateString();
   if (!today.length || (L.bdayGreeted || {})[tree.id] === stamp) return;
   setSetting('bdayGreeted', { ...(L.bdayGreeted || {}), [tree.id]: stamp });
-  const b = today[0];
+  const b = today.find((x) => x.kind !== 'amavasai') || today[0];
+  const more = today.length > 1 ? ` (+${today.length - 1} more)` : '';
+  if (b.kind === 'amavasai') {
+    const dep = departedAncestors().map((id) => shortName(P(id)));
+    toast(`Today is ${amavasaiName(b, false)}${dep.length ? `, a day to remember ${dep.slice(0, 4).join(', ')}${dep.length > 4 ? ' and others' : ''}` : ''}.${more}`, false, { label: 'See', run: openBirthdays });
+    return;
+  }
   const who = b.ids.map((id) => shortName(P(id))).join(' & ');
+  if (b.kind === 'thithi') return toast(`Today: ${who}’s thithi, the yearly day of remembrance.${more}`, false, { label: 'See', run: openBirthdays });
   const what = b.kind === 'anniversary' ? 'wedding anniversary' : b.kind === 'star' ? 'star birthday' : 'birthday';
-  toast(`Today: ${who}’s ${what}${today.length > 1 ? ` (+${today.length - 1} more)` : ''}`, false, { label: 'See', run: openBirthdays });
+  toast(`Today: ${who}’s ${what}${more}`, false, { label: 'See', run: openBirthdays });
 }
 // the date changes while the app is open: refresh at midnight
 (function atMidnight() {
@@ -1169,16 +1375,28 @@ function openBirthdays() {
   d.innerHTML = `
     <form method="dialog">
       <h2 id="bday-title">Coming up</h2>
-      <p class="hint">Birthdays, star birthdays and wedding anniversaries in the next three months.</p>
+      <p class="hint">Birthdays, star birthdays, wedding anniversaries, thithis of those who have passed, and Amavasai, in the next three months.</p>
       <ul class="bday-list">
         ${
           list
             .map((b) => {
+              if (b.kind === 'amavasai') {
+                const dep = departedAncestors();
+                const who = dep.length
+                  ? `Remembering ${dep.slice(0, 5).map((id) => fullName(P(id))).join(', ')}${dep.length > 5 ? ` and ${dep.length - 5} more` : ''}`
+                  : 'A day to remember the family’s departed';
+                return `<li class="amavasai${b.days === 0 ? ' is-today' : ''}"><div class="bday-row">
+                  <span class="bday-when"><b>${dayText(b.days)}</b><small>${esc(b.date)}</small></span>
+                  <span class="bday-who"><b>${esc(amavasaiName(b))}${b.special ? ' <span class="special">special</span>' : ''}</b><small>${esc(who)}${b.sure ? '' : ' · check the day with a panchangam'}</small></span>
+                </div></li>`;
+              }
               const names = b.ids.map((id) => esc(fullName(P(id)))).join(' &amp; ');
               const rel = self && b.kind !== 'anniversary' ? relate(self, b.ids[0]) : null;
               const term = b.ids[0] === self ? 'You' : rel ? (L.showTamil !== false && rel.ta?.latin ? rel.ta.latin : rel.en) : '';
               const what =
-                b.kind === 'star'
+                b.kind === 'thithi'
+                  ? `Thithi · ${TAMIL_MONTHS[b.tithi.month][0]} ${tithiName(b.tithi.tithi)[0]}${b.sure ? '' : ' (check with a panchangam)'}`
+                  : b.kind === 'star'
                   ? `Star birthday · ${b.star}`
                   : b.kind === 'birthday'
                   ? b.approx
@@ -1198,7 +1416,11 @@ function openBirthdays() {
         }
       </ul>
       ${missing ? `<p class="fine">${plural(missing, 'living person has', 'living people have')} no exact birthday yet. Add the day and month in their Details to see them here.</p>` : ''}
-      <div class="actions"><button class="btn primary" value="ok">Done</button></div>
+      <p class="fine">Amavasai and thithi days are worked out by Vamsam for sunrise on this computer’s clock; a local panchangam has the final word.</p>
+      <div class="actions spread">
+        <label class="check-line"><input type="checkbox" id="show-amavasai"${L.showAmavasai !== false ? ' checked' : ''}> Show Amavasai</label>
+        <button class="btn primary" value="ok">Done</button>
+      </div>
     </form>`;
   d.querySelectorAll('[data-goto]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -1206,7 +1428,13 @@ function openBirthdays() {
       select(b.dataset.goto, true);
     }),
   );
-  d.showModal();
+  d.querySelector('#show-amavasai').addEventListener('change', (e) => {
+    setSetting('showAmavasai', e.target.checked);
+    d.close();
+    openBirthdays();
+    renderBirthdayBadge();
+  });
+  if (!d.open) d.showModal();
   markBirthdaysSeen();
 }
 
@@ -1240,7 +1468,6 @@ async function installUpdate(statusEl) {
 
 function openAbout() {
   const d = $('#about-dialog');
-  const auto = L.autoUpdate !== false;
   d.innerHTML = `
     <form method="dialog">
       <div class="brand"><span class="wordmark">Vamsam</span><span class="seal-mini" aria-hidden="true">V</span></div>
@@ -1253,7 +1480,7 @@ function openAbout() {
               ${pendingUpdate?.body ? `<p class="update-notes">${esc(pendingUpdate.body)}</p>` : ''}
               <button type="button" class="btn${pendingUpdate ? ' primary' : ''}" id="update-btn">${pendingUpdate ? `Update to ${esc(pendingUpdate.version)}` : 'Check for updates'}</button>
             </div>
-            <label class="radio"><input type="checkbox" id="auto-update"${auto ? ' checked' : ''}> Check for updates when Vamsam opens</label>
+            <p class="fine">Vamsam updates itself when it opens, so everyone in the family has the same version.</p>
             <p class="fine">Updates come from the project’s GitHub page and are checked against a signature before installing. Your family trees are kept.</p>`
           : '<p class="fine">Updates are available in the desktop app.</p>'
       }
@@ -1282,21 +1509,31 @@ function openAbout() {
       btn.disabled = false;
     }
   });
-  d.querySelector('#auto-update')?.addEventListener('change', (e) => setSetting('autoUpdate', e.target.checked));
   if (!d.open) d.showModal();
 }
 
 /** Quietly looks for an update a few seconds after start, and offers it if there is one. */
+/**
+ * Every start: if a newer Vamsam is out, it is downloaded and installed straight away and the app
+ * restarts on it, so everyone in the family stays on the same version (files then always match).
+ * The tree is saved first. Offline, or if anything fails, the app simply carries on.
+ */
 function autoCheckSoon() {
-  if (!canUpdate() || L.autoUpdate === false) return;
+  if (!canUpdate()) return;
   setTimeout(async () => {
     try {
       const u = await checkForUpdate();
-      if (u) toast(`Vamsam ${u.version} is available.`, false, { label: 'See update', run: openAbout });
+      if (!u) return;
+      await flush();
+      const note = $('#toast');
+      toast(`Updating Vamsam to ${u.version}… It will restart by itself in a moment.`);
+      clearTimeout(toastTimer); // stays up until the restart
+      await installUpdate(note);
     } catch (e) {
-      console.warn('update check failed', e); // offline is normal; say nothing
+      console.warn('update failed', e); // offline is normal; say nothing
+      if (pendingUpdate) toast(`Vamsam ${pendingUpdate.version} is available.`, false, { label: 'See update', run: openAbout });
     }
-  }, 4000);
+  }, 1500);
 }
 
 /* ---------------- save / share ---------------- */
@@ -1776,6 +2013,132 @@ function setupWindowButtons() {
 }
 setupWindowButtons();
 
+/* ---------------- people without a name ---------------- */
+// "?" stands in for someone whose name isn't known yet. They go last in lists, and one place
+// gathers them so the names can be asked about and filled in.
+const unnamed = (p) => !/[\p{L}\p{N}]/u.test(`${p.given || ''}${p.family || ''}${p.nickname || ''}${p.nativeName || ''}`);
+/** "Daughter of Vijay & Anne", "Married to Arun", "Mother of Meera": how to find someone with no name. */
+function howToFind(id) {
+  const p = P(id);
+  const bits = [];
+  const ps = parentsOf(id).map((x) => fullName(P(x.id)));
+  if (ps.length) bits.push(`${p.gender === 'female' ? 'Daughter' : p.gender === 'male' ? 'Son' : 'Child'} of ${ps.join(' & ')}`);
+  const pt = partnersOf(id).map((x) => fullName(P(x.id)));
+  if (pt.length) bits.push(`Married to ${pt.join(', ')}`);
+  const kids = childrenOf(id).map((x) => fullName(P(x.id)));
+  if (kids.length) bits.push(`${p.gender === 'female' ? 'Mother' : p.gender === 'male' ? 'Father' : 'Parent'} of ${kids.slice(0, 3).join(', ')}${kids.length > 3 ? '…' : ''}`);
+  const self = selfId();
+  const rel = self && self !== id ? relate(self, id) : null;
+  if (rel?.en) bits.unshift(`Your ${rel.en.toLowerCase()}`);
+  return bits.join(' · ') || 'Not linked to anyone';
+}
+function openUnnamed() {
+  const list = Object.values(S.people).filter(unnamed);
+  if (!list.length) return toast('Everyone in the tree has a name.');
+  const { d } = htmlDialog(
+    `<h2>People without a name</h2>
+     <p class="hint">Ask the family who these are. Pick someone to see them in the tree and type their name.</p>
+     <ul class="bday-list">${list
+       .map(
+         (p) => `<li><button type="button" data-goto="${esc(p.id)}"><span class="bday-who"><b>${esc(fullName(p))}${p.living === false ? ' <small>(passed away)</small>' : ''}</b><small>${esc(howToFind(p.id))}</small></span></button></li>`,
+       )
+       .join('')}</ul>
+     <div class="actions"><button class="btn primary" value="ok">Done</button></div>`,
+    { cls: '' },
+  );
+  d.querySelectorAll('[data-goto]').forEach((b) =>
+    b.addEventListener('click', () => {
+      d.close();
+      if (L.panelClosed) setPanelClosed(false);
+      select(b.dataset.goto, true);
+      setTimeout(() => $('#panel [data-field="given"]')?.focus(), 450);
+    }),
+  );
+}
+
+/* ---------------- automatic backups ---------------- */
+// Everything lives on this computer. A full backup (private notes, photos and recordings too) is
+// saved into a folder you choose, such as a Google Drive or OneDrive folder or a USB drive: once a
+// day for each tree you open, keeping the last ten. It opens in Vamsam like any family file.
+
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function lastBackupText() {
+  const at = (L.backup?.at || {})[tree.id];
+  return at ? `last ${ago(at)}` : 'not yet for this tree';
+}
+let backingUp = false;
+/** Backs up the open tree if it's due (or `now`). Quiet unless it fails. */
+async function autoBackup(now = false) {
+  const b = L.backup;
+  if (!tree.id || !b?.dir || backingUp || !Object.keys(S.people).length) return null;
+  const last = (b.at || {})[tree.id] || 0;
+  if (!now && Date.now() - last < 20 * 3600e3) return null;
+  backingUp = true;
+  try {
+    await flush();
+    const path = await api.backupToFolder(b.dir, tree.name || 'Family tree', localDay(), 10);
+    setSetting('backup', { ...b, at: { ...(b.at || {}), [tree.id]: Date.now() }, failed: null });
+    return path;
+  } catch (e) {
+    setSetting('backup', { ...b, failed: String(e?.message || e) });
+    if (now) throw e;
+    toast(`Backup couldn’t be saved: ${String(e?.message || e)}`, true, { label: 'Backups', run: openBackups });
+    return null;
+  } finally {
+    backingUp = false;
+  }
+}
+setInterval(() => autoBackup().catch(() => {}), 3600e3);
+
+async function openBackups() {
+  const b = L.backup || {};
+  const { d, closed } = htmlDialog(
+    `<h2>Automatic backups</h2>
+     <p class="hint">Your family tree is kept on this computer only. If the computer is lost or breaks, a backup brings it all back. Pick a folder that is copied somewhere else: a Google Drive, OneDrive or Dropbox folder, or a USB drive.</p>
+     <div class="who-box"><b>${b.dir ? esc(b.dir) : 'No backup folder yet'}</b><span>${
+       b.dir ? `Once a day for each tree you open · the last 10 kept · ${esc(lastBackupText())}` : 'Backups are off'
+     }</span></div>
+     ${b.failed ? `<p class="side-warn" role="alert"><b>Last backup failed.</b> ${esc(b.failed)}</p>` : ''}
+     <p class="fine">Backups include your private notes, photos and recordings, and are not locked with the family password: keep the folder private. To restore one, open it with ⋯ → Open a family file.</p>
+     <div class="actions spread">
+       ${b.dir ? '<button class="text-btn danger" value="off">Turn off</button>' : '<span></span>'}
+       <div class="left">
+         <button class="btn" value="pick">${b.dir ? 'Change folder…' : 'Choose a folder…'}</button>
+         ${b.dir ? '<button class="btn primary" value="now">Back up now</button>' : ''}
+         <button class="btn" value="cancel">Close</button>
+       </div>
+     </div>`,
+    { cls: '' },
+  );
+  const act = await closed;
+  if (act === 'off') {
+    setSetting('backup', { ...b, dir: null });
+    return toast('Automatic backups are off.');
+  }
+  if (act === 'pick') {
+    const dir = await api.pickFolder('Choose a folder for Vamsam backups');
+    if (!dir) return;
+    setSetting('backup', { ...b, dir, failed: null });
+    await safely(async () => {
+      const path = await autoBackup(true);
+      if (path) toast(`Backups are on. First backup saved in ${dir}.`);
+    });
+    return;
+  }
+  if (act === 'now')
+    await safely(async () => {
+      const path = await autoBackup(true);
+      if (path) toast('Backup saved.');
+    });
+}
+/** Once a month, for a tree with a fair number of people and no backups: a gentle reminder. */
+function nudgeBackup() {
+  if (L.backup?.dir || Object.keys(S.people).length < 10) return;
+  if (Date.now() - (L.backupNudge || 0) < 30 * 86400e3) return;
+  setSetting('backupNudge', Date.now());
+  toast('Your tree is only on this computer. Turn on automatic backups to keep a copy safe.', false, { label: 'Set up', run: openBackups });
+}
+
 /* ---------------- easier to see ---------------- */
 // For older eyes: darker grey text, bigger names in the tree, and nobody faded out when someone is
 // picked (the colours still show the close family). Kept on this computer.
@@ -2212,6 +2575,10 @@ menuBtn.addEventListener('click', (e) => {
   const x = ui.side && sideChoices().find((c) => c.w === ui.side);
   b.hidden = !x;
   if (x) b.innerHTML = `Make a copy of ${sideWord(x.w)}…<small>${esc(sideLabel(x.base, x.w))} · ${plural(x.people.size, 'person', 'people')}</small>`;
+  const nn = Object.values(S.people).filter(unnamed).length;
+  $('#menu-unnamed').hidden = !nn;
+  $('#menu-unnamed').innerHTML = `People without a name…<small class="menu-sub">${plural(nn, 'person', 'people')} to fill in</small>`;
+  $('#menu-backup small').textContent = L.backup?.dir ? `on · ${lastBackupText()}` : 'off · keep a copy safe';
   menu.hidden = !menu.hidden;
   menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
 });
@@ -2242,6 +2609,8 @@ menu.addEventListener('click', async (e) => {
   if (act === 'bdays') openBirthdays();
   if (act === 'links') offerParentFixes();
   if (act === 'easy') setEasySee(!L.easySee);
+  if (act === 'unnamed') openUnnamed();
+  if (act === 'backup') openBackups();
   if (act === 'fit') viewport.fit(ui.pos);
   if (act === 'me') centerOnMe();
   if (act === 'help') $('#help-dialog').showModal();
