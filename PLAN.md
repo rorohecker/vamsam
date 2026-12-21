@@ -333,4 +333,8 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Installers: the GitHub release is created before either machine uploads, so the Mac build
   doesn't lose the race and fail to attach the disk image.
 
+## Done in 0.10.7
+- Mac: the ink circles around people stay drawn while the tree is still. Same WebKit brush-filter
+  bug as the lines; the person rings leave the filter off on a Mac (Windows still brushes them).
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

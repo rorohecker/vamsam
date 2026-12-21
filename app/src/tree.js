@@ -360,10 +360,13 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   // draw, and redrawing them at every step made zooming judder); they come back once it rests.
   // Pause by removing the SVG filter attribute — a CSS `filter: none` override makes the filtered
   // groups vanish on Safari/WebKit (the Mac app) while Chromium still draws them.
-  // On WebKit the brush filter never paints the thin family lines, even at rest, so those lines
-  // stay unfiltered there (a second offset stroke still gives a little brush).
-  if (WEBKIT) world.querySelector('#l-edges')?.removeAttribute('filter');
-  const FILTERED = WEBKIT ? ['#l-deco', '#l-wash', '#l-enso'] : ['#l-deco', '#l-edges', '#l-wash', '#l-enso'];
+  // On WebKit the brush filter never paints thin strokes (family lines and the person rings),
+  // even at rest — so those layers stay unfiltered there. Wash fills still take the wash filter.
+  // Windows keeps the brush on lines and rings.
+  if (WEBKIT) {
+    for (const sel of ['#l-edges', '#l-enso']) world.querySelector(sel)?.removeAttribute('filter');
+  }
+  const FILTERED = WEBKIT ? ['#l-deco', '#l-wash'] : ['#l-deco', '#l-edges', '#l-wash', '#l-enso'];
   let restTimer = 0;
   const pauseFilters = () => {
     for (const sel of FILTERED) {
