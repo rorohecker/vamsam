@@ -1812,9 +1812,11 @@ function openAbout() {
     } catch (e) {
       console.error(e);
       const msg = String(e?.message || e);
-      status.textContent = /release JSON|404/i.test(msg)
-        ? `No update has been published yet. You have version ${appVersion}.`
-        : `Couldn’t ${pendingUpdate ? 'install the update' : 'check for updates'}. Are you online? (${msg})`;
+      status.textContent = /fallback platforms|were found in the response/i.test(msg)
+        ? 'The new version is not ready for this computer yet. Try again in a few minutes.'
+        : /release JSON|404/i.test(msg)
+          ? `No update has been published yet. You have version ${appVersion}.`
+          : `Couldn’t ${pendingUpdate ? 'install the update' : 'check for updates'}. Are you online? (${msg})`;
     } finally {
       btn.disabled = false;
     }

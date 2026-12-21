@@ -50,7 +50,9 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" \
+            # Draft until both installers are in the update file. A published Windows-only
+            # latest.json makes the Mac app say it could not check (as if it were offline).
+            gh release create "$tag" --draft \
               --title "Vamsam ${tag#v}" \
               --notes "**Windows:** download \`Vamsam_<version>_x64-setup.exe\`.
           **Mac:** download \`Vamsam_<version>_universal.dmg\`.
@@ -75,6 +77,31 @@ jobs:
             **Mac:** download `Vamsam_<version>_universal.dmg`.
             First time? See the install guide: https://github.com/rorohecker/vamsam/blob/main/INSTALL.md
             Already installed? Vamsam updates itself (⋯ → About & updates).
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
+
+  # The public updater reads releases/latest. Publish only once Windows and Mac are both listed,
+  # so a Mac never sees a Windows-only update file.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release download "$tag" -p latest.json -O latest.json
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open("latest.json"))
+          plats = d.get("platforms") or {}
+          missing = [k for k in ("windows-x86_64", "darwin-aarch64", "darwin-x86_64") if k not in plats]
+          if missing:
+              sys.exit("not publishing; latest.json has no " + ", ".join(missing))
+          print("version", d.get("version"))
+          print("platforms", ", ".join(sorted(plats)))
+          PY
+          gh release edit "$tag" --draft=false --latest
