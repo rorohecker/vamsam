@@ -281,4 +281,12 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   open once a day, last 10 kept; a reminder once a month for trees without backups (Rust backup_to_folder).
 - Updates install by themselves when Vamsam opens (tree saved first), so the family stays on one version.
 
+## Done in 0.10.1
+- "How you're related" goes through brothers and sisters: Me → Mum → Aunt, not up to Grandma and down.
+- Overview map drawn as a small tree: family lines, circles in each side's colour, you and the picked
+  person in red, the off-screen part misted; shaped like the family.
+- Quiet ink details behind the tree (moon and birds, plum branch, far ridge); softer in Easier to see.
+- Departed people's panel: next yearly thithi date and the next Amavasai.
+- Automatic updates wait until no dialog is open.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

@@ -391,11 +391,15 @@ export function siblingsOf(id) {
   return res;
 }
 export function neighbors(id) {
+  // brothers and sisters (same parents) are one step apart, so an aunt is reached through your
+  // mother, not up through your grandmother and back down
+  const full = [...siblingsOf(id)].filter(([, k]) => k === 'full').map(([x]) => x);
   return [
     ...parentsOf(id).map((x) => x.id),
+    ...full,
+    ...coChildren(id),
     ...childrenOf(id).map((x) => x.id),
     ...partnersOf(id).map((x) => x.id),
-    ...coChildren(id),
   ];
 }
 

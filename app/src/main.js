@@ -7,7 +7,7 @@ import {
 import { planMerge, applyMerge, sameCandidates, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
 import { computeLayout } from './layout.js';
-import { drawTree, makeViewport, esc, REL, resetNameWidths } from './tree.js';
+import { drawTree, makeViewport, esc, REL, resetNameWidths, INK, SEAL } from './tree.js';
 import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
@@ -246,6 +246,7 @@ function renderTree() {
   }
   ui.anchor = ui.selected;
   const sides = computeSides(self);
+  ui.sides = sides;
   const from = fromId();
   const rel = from && ui.selected ? relate(from, ui.selected, from === self) : null;
   const close = closeFamily(ui.selected);
@@ -493,33 +494,73 @@ function drawMinimap() {
   if (!pos.size || !v.width) return (mini.hidden = true);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const p of pos.values()) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y0 = Math.min(y0, p.y)), (y1 = Math.max(y1, p.y));
-  x0 -= 60, x1 += 60, y0 -= 60, y1 += 90;
+  x0 -= 70, x1 += 70, y0 -= 70, y1 += 90;
   // the part of the tree on screen, in tree units
   const vx0 = -v.tx / v.k, vy0 = -v.ty / v.k, vx1 = (v.width - v.tx) / v.k, vy1 = (v.height - v.ty) / v.k;
   const allIn = x0 >= vx0 && x1 <= vx1 && y0 >= vy0 && y1 <= vy1;
   mini.hidden = allIn || pos.size < 8 || v.width < 640; // a narrow window has no room for it
   if (mini.hidden) return;
-  const W = mini.clientWidth || 180, H = mini.clientHeight || 120;
+  // the map takes the family's shape: wide families get a wide, low map
+  const aspect = (x1 - x0) / (y1 - y0);
+  const W = 210;
+  const H = Math.round(Math.max(64, Math.min(140, W / aspect)));
+  if (mini.style.height !== `${H}px`) mini.style.height = `${H}px`;
   const dpr = window.devicePixelRatio || 1;
-  if (mini.width !== Math.round(W * dpr)) (mini.width = Math.round(W * dpr)), (mini.height = Math.round(H * dpr));
-  const s = Math.min((W - 12) / (x1 - x0), (H - 12) / (y1 - y0));
+  if (mini.width !== Math.round(W * dpr) || mini.height !== Math.round(H * dpr)) (mini.width = Math.round(W * dpr)), (mini.height = Math.round(H * dpr));
+  const s = Math.min((W - 14) / (x1 - x0), (H - 14) / (y1 - y0));
   const ox = (W - (x1 - x0) * s) / 2 - x0 * s;
   const oy = (H - (y1 - y0) * s) / 2 - y0 * s;
   miniFrame = { s, ox, oy };
+  const X = (x) => x * s + ox;
+  const Y = (y) => y * s + oy;
   const c = mini.getContext('2d');
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
-  const self = selfId();
-  for (const [id, p] of pos) {
-    c.fillStyle = id === ui.selected || id === self ? '#B8321E' : '#3b362e';
-    const big = id === ui.selected || id === self;
+  // everything outside the view is washed back a little, like mist
+  c.fillStyle = 'rgba(30,27,23,0.05)';
+  c.fillRect(0, 0, W, H);
+  c.clearRect(X(vx0), Y(vy0), (vx1 - vx0) * s, (vy1 - vy0) * s);
+  const sides = ui.sides || new Map();
+  const ink = (id) => INK[sides.get(id) || 'in'];
+  // family lines: partners side by side, and each child hanging from their parents
+  c.lineWidth = 1;
+  c.lineCap = 'round';
+  for (const u of Object.values(S.unions)) {
+    const ps = u.partners.filter((p) => pos.has(p)).map((p) => pos.get(p));
+    const kids = Object.values(S.links).filter((l) => l.union === u.id && pos.has(l.child)).map((l) => pos.get(l.child));
+    c.strokeStyle = 'rgba(30,27,23,0.45)';
     c.beginPath();
-    c.arc(p.x * s + ox, p.y * s + oy, big ? 3.2 : 1.8, 0, 7);
-    c.fill();
+    if (ps.length === 2) c.moveTo(X(ps[0].x), Y(ps[0].y)), c.lineTo(X(ps[1].x), Y(ps[1].y));
+    if (kids.length) {
+      const sx = ps.length ? ps.reduce((a, p) => a + p.x, 0) / ps.length : kids.reduce((a, p) => a + p.x, 0) / kids.length;
+      const sy = ps.length ? ps[0].y : kids[0].y - 210;
+      const bar = (sy + kids[0].y) / 2;
+      c.moveTo(X(sx), Y(sy));
+      c.lineTo(X(sx), Y(bar));
+      const xs = kids.map((k) => k.x);
+      c.moveTo(X(Math.min(sx, ...xs)), Y(bar));
+      c.lineTo(X(Math.max(sx, ...xs)), Y(bar));
+      for (const k of kids) c.moveTo(X(k.x), Y(bar)), c.lineTo(X(k.x), Y(k.y));
+    }
+    c.stroke();
   }
-  c.strokeStyle = '#B8321E';
+  // people: small ink circles in their side's colour; you and whoever is picked in seal red
+  const self = selfId();
+  const r = Math.max(1.6, Math.min(3.2, 30 * s));
+  for (const [id, p] of pos) {
+    const red = id === ui.selected || id === self;
+    c.beginPath();
+    c.arc(X(p.x), Y(p.y), red ? r + 1.2 : r, 0, 7);
+    c.fillStyle = red ? SEAL : '#f7f3eb';
+    c.fill();
+    c.lineWidth = 1.2;
+    c.strokeStyle = red ? SEAL : ink(id);
+    c.stroke();
+  }
+  // the part on screen
+  c.strokeStyle = SEAL;
   c.lineWidth = 1.5;
-  c.strokeRect(vx0 * s + ox, vy0 * s + oy, (vx1 - vx0) * s, (vy1 - vy0) * s);
+  c.strokeRect(X(vx0), Y(vy0), (vx1 - vx0) * s, (vy1 - vy0) * s);
 }
 if (mini) {
   const go = (e, instant) => {
@@ -1524,6 +1565,9 @@ function autoCheckSoon() {
     try {
       const u = await checkForUpdate();
       if (!u) return;
+      // never in the middle of something (a file being reviewed, a password being typed):
+      // wait until no dialog is open
+      while (document.querySelector('dialog[open]')) await new Promise((r) => setTimeout(r, 3000));
       await flush();
       const note = $('#toast');
       toast(`Updating Vamsam to ${u.version}… It will restart by itself in a moment.`);

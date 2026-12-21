@@ -11,7 +11,7 @@ import { openTamilKeyboard } from './tamilkb.js';
 import { mediaSection, bindMedia } from './media.js';
 import { cropPhoto } from './crop.js';
 import { knownField, labelOf, show as showValue } from './merge.js';
-import { deathTithi, tithiName, NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday, rasiOfPada, rasisOfStar, padasByRasi } from './astro.js';
+import { deathTithi, tithiName, nextTithiDay, amavasaiDays, NAKSHATRAS, RASIS, TAMIL_MONTHS, westernSign, fromBirth, birthTamilMonth, nextStarBirthday, rasiOfPada, rasisOfStar, padasByRasi } from './astro.js';
 
 const BLOOD = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−'];
 const MORE_FIELDS = ['occupation', 'education', 'nativePlace', 'gothram', 'kulaDeivam', 'bloodGroup', 'languages', 'website', 'restingPlace'];
@@ -648,5 +648,32 @@ function thithiLine(p, showTamil) {
   const [men, mta] = TAMIL_MONTHS[t.month];
   return `<p class="sub thithi-line" title="Worked out from the date they passed, at sunrise in India.${t.sure ? '' : ' The thithi changed that day: check with a panchangam.'}">Thithi: ${esc(men)} ${esc(en)}${
     showTamil ? ` · <span lang="ta">${esc(mta)} ${esc(ta)}</span>` : ''
-  }${t.sure ? '' : ' <span class="unsure">(check)</span>'}</p>`;
+  }${t.sure ? '' : ' <span class="unsure">(check)</span>'}</p>${remembrance(t)}`;
+}
+
+// moon days only change with the date: worked out once a day for the panel
+const moonCache = new Map();
+function moonDay(key, fn) {
+  const k = `${new Date().toDateString()}|${key}`;
+  if (!moonCache.has(k)) {
+    if (moonCache.size > 300) moonCache.clear();
+    moonCache.set(k, fn());
+  }
+  return moonCache.get(k);
+}
+const dayText = (d) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const inDays = (n) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
+
+/** For someone who has passed: their next yearly thithi, and the next Amavasai (when tharpanam is given). */
+function remembrance(t) {
+  const next = moonDay(`t|${t.tithi}|${t.month}`, () => nextTithiDay(t.tithi, t.month));
+  const ama = moonDay('a', () => amavasaiDays(new Date(), 40)[0]);
+  const t0 = new Date(new Date().toDateString());
+  const lines = [];
+  if (next) lines.push(`Next thithi: ${esc(dayText(next.date))} · ${inDays(next.days)}${next.sure ? '' : ' <span class="unsure">(check)</span>'}`);
+  if (ama) {
+    const n = Math.round((ama.date - t0) / 86400000);
+    lines.push(`Next Amavasai: ${esc(TAMIL_MONTHS[ama.month][0])}${ama.special ? ` (${esc(ama.special)})` : ''}, ${esc(dayText(ama.date))} · ${inDays(n)}`);
+  }
+  return lines.length ? `<p class="sub thithi-line">${lines.join('<br>')}</p>` : '';
 }

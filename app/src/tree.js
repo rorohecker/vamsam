@@ -78,6 +78,9 @@ export function drawTree(world, ctx) {
   const { pos, selfId, selectedId, sides } = ctx;
   const rel = { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set(), aunts: new Set(), ...ctx.rel };
   const onPath = new Set(ctx.path || []);
+  // neighbours on the path: a brother-or-sister step lights both their lines from the family bar
+  const adj = new Set();
+  for (let i = 1; i < (ctx.path || []).length; i++) adj.add(`${ctx.path[i - 1]}|${ctx.path[i]}`).add(`${ctx.path[i]}|${ctx.path[i - 1]}`);
   const pathOn = onPath.size > 1;
   // anyone selected: their close family and the path to you stay bright, the rest fades
   // (when it's you, nothing fades: the tree opens on you and should read as a whole)
@@ -153,7 +156,8 @@ export function drawTree(world, ctx) {
       const c = pos.get(l.child);
       const ty = c.y - R;
       const jy = ty - 34;
-      const path = pathOn && onPath.has(l.child) && ps.some((p) => onPath.has(p));
+      const path =
+        pathOn && onPath.has(l.child) && (ps.some((p) => adj.has(`${p}|${l.child}`)) || kids.some((k) => k.child !== l.child && adj.has(`${k.child}|${l.child}`)));
       let color = INK[side(l.child)];
       let lit = false;
       if (path) (color = REL.path), (lit = true);
