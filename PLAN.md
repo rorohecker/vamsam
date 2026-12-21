@@ -337,4 +337,9 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Mac: the ink circles around people stay drawn while the tree is still. Same WebKit brush-filter
   bug as the lines; the person rings leave the filter off on a Mac (Windows still brushes them).
 
+## Done in 0.10.8
+- Mac: after an update, Vamsam starts again reliably. The restart waits until LaunchServices has
+  forgotten this copy before opening the installed app (opening too early left nothing running).
+  A rejected restart invoke no longer kicks off a second relaunch that could cancel the first.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

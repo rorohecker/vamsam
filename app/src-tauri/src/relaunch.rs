@@ -1,13 +1,21 @@
 //! On a Mac, open Vamsam again only after this copy has exited, on the Dock icon it already has.
 //! Tauri's own restart runs `open -n` while this copy is still running. `-n` asks for a second
 //! instance, so the Dock grows a second Vamsam beside the one that was pinned.
+//!
+//! `open` without `-n` while LaunchServices still lists this copy brings that copy forward instead
+//! of starting the updated one — then this copy exits and nothing is left running. So the helper
+//! waits for the process to end and for LaunchServices to forget it before opening.
 
 use std::path::Path;
 
-/// Waits until process `$1` has exited, then runs `$2` with the remaining arguments.
-/// Paths are arguments, never part of the script.
+/// Waits until process `$1` has exited, then (briefly) for LaunchServices to stop listing it, then
+/// runs `$2` with the remaining arguments. Paths are arguments, never part of the script.
 const OPEN_ONCE_EXITED: &str = r#"pid=$1; opener=$2; shift 2
 while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+tries=0
+while [ "$tries" -lt 50 ] && [ -x /usr/bin/lsappinfo ] && [ -n "$(/usr/bin/lsappinfo find pid="$pid" 2>/dev/null)" ]; do
+  sleep 0.1; tries=$((tries + 1))
+done
 exec "$opener" "$@""#;
 
 /// `…/Vamsam.app` when `exe` is `Vamsam.app/Contents/MacOS/vamsam`.

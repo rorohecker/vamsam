@@ -683,17 +683,19 @@ fn fit_window(w: &tauri::WebviewWindow) {
     }
 }
 
-/// Starts Vamsam again after an update. On a Mac this waits until this copy has exited, then
-/// opens the installed app the ordinary way, so the Dock keeps the icon it already has instead
-/// of growing a second one. Elsewhere it is the usual restart.
+/// Starts Vamsam again after an update. On a Mac this waits until this copy has exited (and
+/// LaunchServices has forgotten it), then opens the installed app the ordinary way, so the Dock
+/// keeps the icon it already has instead of growing a second one. If that helper cannot start,
+/// falls back to the usual restart. Elsewhere it is the usual restart.
 #[tauri::command]
 fn relaunch_app(app: tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     if let Ok(exe) = std::env::current_exe() {
         if let Some(bundle) = relaunch::bundle_from_exe(&exe) {
-            let _ = relaunch::open_once_exited(std::process::id(), &bundle, Path::new("/usr/bin/open"));
-            app.exit(0);
-            return;
+            if relaunch::open_once_exited(std::process::id(), &bundle, Path::new("/usr/bin/open")).is_ok() {
+                app.exit(0);
+                return;
+            }
         }
     }
     app.restart();

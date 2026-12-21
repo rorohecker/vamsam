@@ -1762,14 +1762,16 @@ async function installUpdate(statusEl) {
         ev.event === 'Finished' ? 'Installing… Vamsam will restart.' : total ? `Downloading… ${Math.round((got / total) * 100)}%` : 'Downloading…';
   });
   // On a Mac, Tauri's own relaunch uses `open -n` while this copy is still running, and the
-  // Dock then shows a second Vamsam. Our restart waits until this one has exited.
-  if (T.core?.invoke) {
+  // Dock then shows a second Vamsam. Our restart waits until this one has exited. Do not fall
+  // through to process.relaunch on a Mac: a rejected invoke often just means the process is
+  // already quitting, and a second restart can leave nothing running.
+  if (IS_MAC && T.core?.invoke) {
     try {
       await T.core.invoke('relaunch_app');
-      return;
     } catch (e) {
       console.warn('relaunch', e);
     }
+    return;
   }
   await T.process.relaunch();
 }
