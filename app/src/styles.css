@@ -27,7 +27,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .shell { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 420px); grid-template-rows: 64px minmax(0, 1fr); }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: clamp(12px, 2vw, 28px); padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--paper); flex-wrap: nowrap; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
-.tree-switch { background: none; border: 1px solid transparent; border-radius: 2px; padding: 4px 8px 4px 4px; cursor: pointer; flex: 0 0 auto; min-width: 0; max-width: 280px; height: 44px; }
+.tree-switch { background: none; border: 1px solid transparent; border-radius: 2px; padding: 4px 8px 4px 4px; cursor: pointer; flex: 0 0 auto; min-width: 96px; max-width: 280px; height: 44px; }
 .tree-switch:hover { border-color: var(--line); background: var(--paper-2); }
 .tree-name { font: 700 19px/1.45 var(--mincho); padding-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .wordmark { font: 700 26px/1 var(--mincho); letter-spacing: .04em; }
@@ -255,7 +255,6 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px;
   .views { gap: 8px; }
   .tab { font-size: 12.5px; }
   .shell { grid-template-columns: minmax(0, 1fr) 300px; }
-  .toggle .toggle-text { display: none; }
   .mountains { width: 340px; height: 190px; }
   .add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tree-switch { max-width: 140px; }
@@ -575,7 +574,7 @@ body.frameless:has(#shell:not([hidden])) .win-drag { display: none; }
   body.frameless .topbar { gap: 12px; padding-left: 16px; }
 }
 @media (max-width: 1080px) {
-  body.frameless #bday-btn { display: none; } /* also in the ⋯ menu */
+  body.frameless #redo { display: none; } /* Ctrl+Shift+Z still redoes; the birthdays button stays */
 }
 @media (max-width: 980px) {
   body.frameless .tree-switch { max-width: 120px; }
@@ -728,7 +727,10 @@ body.easy-see :focus-visible { outline-width: 3px; outline-offset: 3px; }
 body.easy-see .hint, body.easy-see .fine, body.easy-see .sub, body.easy-see .path { color: var(--ink-2); }
 
 /* overview map: beside the zoom buttons */
-.minimap { position: absolute; right: 86px; bottom: 20px; width: 210px; height: 96px; background: rgb(247 243 235 / .95); box-shadow: 0 2px 10px rgb(30 27 23 / .12); border: 1px solid var(--line); cursor: pointer; touch-action: none; }
+.minimap { position: absolute; right: 86px; bottom: 20px; box-shadow: 0 3px 14px rgb(60 45 25 / .22); line-height: 0; }
+.minimap canvas { display: block; cursor: pointer; touch-action: none; }
+.minimap-size { position: absolute; right: 26px; top: 3px; width: 20px; height: 18px; border: 0; background: none; color: rgb(60 45 25 / .7); font-size: 13px; line-height: 1; cursor: pointer; padding: 0; }
+.minimap-size:hover, .minimap-size:focus-visible { color: var(--seal); }
 .minimap[hidden] { display: none; }
 /* folded branch: "+N" under the person */
 .unfold { cursor: pointer; }
@@ -753,3 +755,45 @@ body.easy-see .hint, body.easy-see .fine, body.easy-see .sub, body.easy-see .pat
 .ink-specks { inset: 0; width: 100%; height: 100%; }
 body.easy-see .ink-deco { opacity: .5; } /* fewer distractions for older eyes */
 @media (max-width: 900px) { .ink-moon, .ink-branch { transform: scale(.7); transform-origin: right top; } .ink-branch { transform-origin: left bottom; } }
+
+.ink-temple { right: 330px; bottom: 34px; width: 160px; height: 150px; }
+.ink-clouds { left: 30%; top: 70px; width: 420px; height: 140px; }
+.ink-reeds { left: 38%; bottom: 0; width: 300px; height: 110px; }
+.ink-petals { left: 150px; bottom: 150px; width: 200px; height: 220px; }
+@media (max-width: 900px) { .ink-temple, .ink-reeds { display: none; } .ink-clouds { left: 10%; transform: scale(.7); transform-origin: left top; } }
+
+/* windowed: the tree's name gives way first, then the Tamil switch's label shrinks to one letter */
+@media (max-width: 1180px) {
+  .topbar { padding: 0 14px; }
+  .tree-switch { flex-shrink: 1; }
+  .toggle .toggle-text { font-size: 0; }
+  .toggle .toggle-text::before { content: 'த'; font-size: 15px; }
+}
+
+/* Coming up: one scrolling list, the heading and buttons always in view, in any window size */
+#bday-dialog { overflow: hidden; display: none; padding: 24px 26px 20px; width: min(560px, 94vw); }
+#bday-dialog[open] { display: flex; }
+#bday-dialog > form { display: flex; flex-direction: column; min-height: 0; flex: 1; max-height: calc(90vh / var(--page-zoom, 1) - 48px); }
+#bday-dialog h2 { margin-bottom: 8px; }
+#bday-dialog .hint { margin-bottom: 12px; }
+#bday-dialog .bday-list { flex: 1 1 auto; min-height: 120px; max-height: none; }
+#bday-dialog .fine { margin: 10px 0 0; }
+#bday-dialog .actions { margin-top: 12px; flex-wrap: nowrap; align-items: center; }
+.bday-who b { overflow-wrap: anywhere; }
+@media (max-height: 640px) { #bday-dialog .hint { display: none; } #bday-dialog h2 { font-size: 20px; } }
+
+/* a narrow tree area (small window, big text): the bars over the tree stay on one line and
+   shrink, and the colour key gives way, so they cover as few people as possible */
+.stage { container-type: inline-size; container-name: stage; }
+@container stage (max-width: 720px) {
+  .stage-top { flex-wrap: nowrap; left: 10px; right: 10px; top: 8px; gap: 6px; }
+  .people-search { flex: 1 1 120px; min-width: 96px; max-width: 220px; }
+  .side-pills { flex: none; }
+  .side-pills button { padding: 0 8px; }
+  .rel-key { display: none; }
+}
+@container stage (max-width: 470px) {
+  .side-whose { display: none; }
+  .side-pills button { padding: 0 6px; font-size: 11.5px; }
+}
+@container stage (max-width: 720px) { .people-search input { width: 100%; min-width: 0; } .side-whose { max-width: 90px; } }

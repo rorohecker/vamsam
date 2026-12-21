@@ -486,7 +486,13 @@ function keepClear(id) {
 // A small map of the whole family in the corner, with a frame showing the part on screen. It
 // appears only when some of the family is out of view. Click or drag on it to move there.
 const mini = $('#minimap');
+const miniC = $('#minimap-c');
 let miniFrame = null;
+const GEN_NAMES = { '-3': 'Great-grandparents', '-2': 'Grandparents', '-1': 'Parents', 0: 'Your generation', 1: 'Children', 2: 'Grandchildren', 3: 'Great-grandchildren' };
+const SIDE_NAMES = { p: 'Dad’s side', m: 'Mum’s side', c: 'Your family', in: 'By marriage' };
+const PARCH = '#f3ecdc';
+
+/** Draws the overview map: like a map in a game, the family's sides are lands, generations are rows. */
 function drawMinimap() {
   if (!mini || $('#shell').hidden) return;
   const pos = ui.pos;
@@ -494,91 +500,376 @@ function drawMinimap() {
   if (!pos.size || !v.width) return (mini.hidden = true);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const p of pos.values()) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y0 = Math.min(y0, p.y)), (y1 = Math.max(y1, p.y));
-  x0 -= 70, x1 += 70, y0 -= 70, y1 += 90;
-  // the part of the tree on screen, in tree units
+  x0 -= 90, x1 += 90, y0 -= 110, y1 += 130;
   const vx0 = -v.tx / v.k, vy0 = -v.ty / v.k, vx1 = (v.width - v.tx) / v.k, vy1 = (v.height - v.ty) / v.k;
-  const allIn = x0 >= vx0 && x1 <= vx1 && y0 >= vy0 && y1 <= vy1;
-  mini.hidden = allIn || pos.size < 8 || v.width < 640; // a narrow window has no room for it
+  const allIn = x0 + 20 >= vx0 && x1 - 20 <= vx1 && y0 + 20 >= vy0 && y1 - 20 <= vy1;
+  mini.hidden = allIn || pos.size < 8 || v.width < 640;
   if (mini.hidden) return;
-  // the map takes the family's shape: wide families get a wide, low map
-  const aspect = (x1 - x0) / (y1 - y0);
-  const W = 210;
-  const H = Math.round(Math.max(64, Math.min(140, W / aspect)));
-  if (mini.style.height !== `${H}px`) mini.style.height = `${H}px`;
+  const big = !!L.bigMap && v.width > 720;
+  mini.classList.toggle('big', big);
+  const W = big ? 380 : 250;
+  const innerW = W - 24;
+  // a family much wider than the screen: the map follows you, showing about two and a half screens
+  // around the view in detail, with a bar along the bottom for where that is in the whole family
+  const fitS = innerW / (x1 - x0);
+  const followS = innerW / ((vx1 - vx0) * 2.5);
+  const follow = fitS < followS * 0.85;
+  let s = follow ? followS : fitS;
+  const maxH = big ? 300 : 180;
+  const strip = follow ? 12 : 0;
+  // tall enough for the whole family's height at this scale, within limits
+  const want = (y1 - y0) * s + 34 + strip;
+  const H = Math.round(Math.max(big ? 130 : 96, Math.min(maxH, want)));
+  if (want > maxH) s = Math.min(s, (maxH - 34 - strip) / (y1 - y0));
+  if (miniC.style.height !== `${H}px` || miniC.style.width !== `${W}px`) (miniC.style.width = `${W}px`), (miniC.style.height = `${H}px`);
   const dpr = window.devicePixelRatio || 1;
-  if (mini.width !== Math.round(W * dpr) || mini.height !== Math.round(H * dpr)) (mini.width = Math.round(W * dpr)), (mini.height = Math.round(H * dpr));
-  const s = Math.min((W - 14) / (x1 - x0), (H - 14) / (y1 - y0));
-  const ox = (W - (x1 - x0) * s) / 2 - x0 * s;
-  const oy = (H - (y1 - y0) * s) / 2 - y0 * s;
-  miniFrame = { s, ox, oy };
+  if (miniC.width !== Math.round(W * dpr) || miniC.height !== Math.round(H * dpr)) (miniC.width = Math.round(W * dpr)), (miniC.height = Math.round(H * dpr));
+  // the land sits inside a border, with a strip at the top for the title
+  const IN = { l: 12, r: W - 12, t: 24, b: H - 10 - strip };
+  let ox = (IN.l + IN.r) / 2 - ((follow ? (vx0 + vx1) / 2 : (x0 + x1) / 2)) * s;
+  if (follow) ox = Math.min(IN.l - x0 * s, Math.max(IN.r - x1 * s, ox)); // no empty sea past the family's ends
+  const oy = (IN.t + IN.b) / 2 - ((y0 + y1) / 2) * s;
+  miniFrame = { s, ox, oy, strip: follow ? { y: IN.b + 4, x0, x1, l: IN.l, r: IN.r } : null };
   const X = (x) => x * s + ox;
   const Y = (y) => y * s + oy;
-  const c = mini.getContext('2d');
+  const c = miniC.getContext('2d');
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
-  // everything outside the view is washed back a little, like mist
-  c.fillStyle = 'rgba(30,27,23,0.05)';
+  const serif = getComputedStyle(document.body).getPropertyValue('--mincho') || 'Georgia, serif';
+
+  // parchment, darker towards the edges, with faint lines of longitude and latitude
+  c.fillStyle = PARCH;
   c.fillRect(0, 0, W, H);
-  c.clearRect(X(vx0), Y(vy0), (vx1 - vx0) * s, (vy1 - vy0) * s);
+  const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+  g.addColorStop(0, 'rgba(120,90,50,0)');
+  g.addColorStop(1, 'rgba(120,90,50,0.16)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(110,80,40,0.07)';
+  c.lineWidth = 0.6;
+  c.beginPath();
+  for (let gx = IN.l + 18; gx < IN.r; gx += 24) c.moveTo(gx, IN.t), c.lineTo(gx, IN.b);
+  for (let gy = IN.t + 18; gy < IN.b; gy += 24) c.moveTo(IN.l, gy), c.lineTo(IN.r, gy);
+  c.stroke();
+
+  c.save();
+  c.beginPath();
+  c.rect(IN.l, IN.t - 2, IN.r - IN.l, IN.b - IN.t + 2);
+  c.clip();
+  // lands: each side of the family is a territory with a coastline. Each person is a patch of
+  // land, and ties inside a side (partners, parents and children) are joined, so a branch reads
+  // as one country rather than a cluster of islands
   const sides = ui.sides || new Map();
-  const ink = (id) => INK[sides.get(id) || 'in'];
-  // family lines: partners side by side, and each child hanging from their parents
-  c.lineWidth = 1;
+  const rowsY = [...new Set([...pos.values()].map((p) => Math.round(p.y)))].sort((a, b) => a - b);
+  const rowGap = rowsY.length > 1 ? (rowsY[1] - rowsY[0]) * s : 60;
+  const R = Math.max(5, Math.min(18, rowGap * 0.42, 95 * s));
+  const groups = new Map();
+  for (const [id, p] of pos) {
+    const k = sides.get(id) || 'in';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push([id, p]);
+  }
+  const ties = [];
+  for (const u of Object.values(S.unions)) {
+    const ps = u.partners.filter((p) => pos.has(p));
+    if (ps.length === 2) ties.push([ps[0], ps[1]]);
+    for (const l of Object.values(S.links)) if (l.union === u.id && pos.has(l.child)) for (const p of ps) ties.push([p, l.child]);
+  }
+  const land = document.createElement('canvas');
+  land.width = miniC.width;
+  land.height = miniC.height;
+  const lc = land.getContext('2d');
+  lc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const blob = (k, list, r, color) => {
+    lc.fillStyle = color;
+    lc.strokeStyle = color;
+    lc.lineCap = 'round';
+    lc.lineWidth = r * 1.5;
+    lc.beginPath();
+    for (const [a, b2] of ties) {
+      if ((sides.get(a) || 'in') !== k || (sides.get(b2) || 'in') !== k) continue;
+      const pa = pos.get(a), pb = pos.get(b2);
+      lc.moveTo(X(pa.x), Y(pa.y));
+      lc.lineTo(X(pb.x), Y(pb.y));
+    }
+    lc.stroke();
+    lc.beginPath();
+    for (const [, p] of list) lc.moveTo(X(p.x) + r, Y(p.y)), lc.arc(X(p.x), Y(p.y), r, 0, 7);
+    lc.fill();
+  };
+  const LAND = { p: '#6f6432', m: '#2f5f86', c: '#9a4f2a', in: '#8C867B' };
+  for (const k of ['in', 'm', 'p', 'c']) {
+    const list = groups.get(k);
+    if (!list) continue;
+    lc.clearRect(0, 0, W, H);
+    blob(k, list, R + 1.4, LAND[k]);
+    lc.globalCompositeOperation = 'destination-out';
+    blob(k, list, R, '#000');
+    lc.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 0.55;
+    c.drawImage(land, 0, 0, W, H);
+    lc.clearRect(0, 0, W, H);
+    blob(k, list, R, LAND[k]);
+    c.globalAlpha = 0.15;
+    c.drawImage(land, 0, 0, W, H);
+    // a fainter contour inside, like the shading on an old map's coast
+    lc.clearRect(0, 0, W, H);
+    blob(k, list, R, LAND[k]);
+    lc.globalCompositeOperation = 'destination-out';
+    blob(k, list, R - 2.2, '#000');
+    lc.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 0.18;
+    c.drawImage(land, 0, 0, W, H);
+    c.globalAlpha = 1;
+  }
+
+  const taken = []; // places already written on, so later names go elsewhere
+  // generations: dotted rows, named from where you stand
+  const self = selfId();
+  const rows = rowsY;
+  const selfRow = pos.has(self) ? rows.indexOf(Math.round(pos.get(self).y)) : -1;
+  const gap = rows.length > 1 ? (Y(rows[1]) - Y(rows[0])) : 99;
+  c.setLineDash([1.5, 3]);
+  c.strokeStyle = 'rgba(80,60,30,0.22)';
+  c.lineWidth = 0.7;
+  c.font = `italic ${big ? 9.5 : 8.5}px ${serif}`;
+  c.textBaseline = 'bottom';
+  rows.forEach((ry, i) => {
+    const yy = Y(ry) - R - 2;
+    c.beginPath();
+    c.moveTo(IN.l + 2, yy);
+    c.lineTo(IN.r - 2, yy);
+    c.stroke();
+    if (gap >= 16 && selfRow >= 0 && yy - 10 > IN.t) {
+      const name = GEN_NAMES[i - selfRow];
+      if (name) {
+        c.lineWidth = 2.5;
+        c.strokeStyle = PARCH;
+        c.strokeText(name, IN.l + 3, yy - 0.5);
+        c.fillStyle = 'rgba(80,60,30,0.7)';
+        c.fillText(name, IN.l + 3, yy - 0.5);
+        taken.push({ x: IN.l + 2, y: yy - 11, w: c.measureText(name).width + 4, h: 11 });
+      }
+    }
+  });
+  c.setLineDash([]);
+
+  // roads: one quiet line from each couple to their children
+  c.lineWidth = 0.8;
   c.lineCap = 'round';
+  c.strokeStyle = 'rgba(60,45,25,0.38)';
+  c.beginPath();
   for (const u of Object.values(S.unions)) {
     const ps = u.partners.filter((p) => pos.has(p)).map((p) => pos.get(p));
     const kids = Object.values(S.links).filter((l) => l.union === u.id && pos.has(l.child)).map((l) => pos.get(l.child));
-    c.strokeStyle = 'rgba(30,27,23,0.45)';
-    c.beginPath();
     if (ps.length === 2) c.moveTo(X(ps[0].x), Y(ps[0].y)), c.lineTo(X(ps[1].x), Y(ps[1].y));
-    if (kids.length) {
-      const sx = ps.length ? ps.reduce((a, p) => a + p.x, 0) / ps.length : kids.reduce((a, p) => a + p.x, 0) / kids.length;
-      const sy = ps.length ? ps[0].y : kids[0].y - 210;
-      const bar = (sy + kids[0].y) / 2;
+    if (!kids.length || !ps.length) continue;
+    const sx = ps.reduce((a, p) => a + p.x, 0) / ps.length;
+    const sy = ps[0].y;
+    for (const k of kids) {
+      const midY = (Y(sy) + Y(k.y)) / 2;
       c.moveTo(X(sx), Y(sy));
-      c.lineTo(X(sx), Y(bar));
-      const xs = kids.map((k) => k.x);
-      c.moveTo(X(Math.min(sx, ...xs)), Y(bar));
-      c.lineTo(X(Math.max(sx, ...xs)), Y(bar));
-      for (const k of kids) c.moveTo(X(k.x), Y(bar)), c.lineTo(X(k.x), Y(k.y));
+      c.bezierCurveTo(X(sx), midY, X(k.x), midY, X(k.x), Y(k.y));
+    }
+  }
+  c.stroke();
+
+  // towns: everyone is a small dot in their side's ink
+  for (const [id, p] of pos) {
+    c.beginPath();
+    c.arc(X(p.x), Y(p.y), big ? 2 : 1.6, 0, 7);
+    c.fillStyle = INK[sides.get(id) || 'in'];
+    c.fill();
+  }
+
+  // names: pins for you and whoever is picked first, then each land's name above (or, for your
+  // own family, below) its people, moved along until it overlaps nothing already written
+  const halo = (text, x, y) => {
+    c.lineWidth = 3;
+    c.strokeStyle = PARCH;
+    c.lineJoin = 'round';
+    c.strokeText(text, x, y);
+    c.fillText(text, x, y);
+  };
+  const free = (r) =>
+    r.x >= IN.l && r.x + r.w <= IN.r && r.y >= IN.t && r.y + r.h <= IN.b &&
+    !taken.some((t) => r.x < t.x + t.w + 8 && t.x < r.x + r.w + 8 && r.y < t.y + t.h + 2 && t.y < r.y + r.h + 2);
+  const pin = (id, text) => {
+    const p = pos.get(id);
+    if (!p) return;
+    const px = X(p.x), py = Y(p.y);
+    c.fillStyle = SEAL;
+    c.beginPath();
+    c.moveTo(px, py - 1);
+    c.arc(px, py - 7, 3.6, Math.PI * 0.8, Math.PI * 2.2);
+    c.closePath();
+    c.fill();
+    c.fillStyle = PARCH;
+    c.beginPath();
+    c.arc(px, py - 7, 1.3, 0, 7);
+    c.fill();
+    c.font = `600 ${big ? 10 : 9}px ${serif}`;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    const w = c.measureText(text).width;
+    const tx = px + 6 + w < IN.r ? px + 6 : px - 6 - w;
+    c.fillStyle = SEAL;
+    halo(text, tx, py - 8);
+    taken.push({ x: Math.min(px - 5, tx) - 1, y: py - 14, w: w + 12, h: 14 });
+  };
+  if (ui.selected && ui.selected !== self) pin(ui.selected, shortName(P(ui.selected)));
+  if (self) pin(self, 'You');
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  const fs = big ? 9.5 : 7.5;
+  for (const k of ['c', 'p', 'm']) {
+    const list = groups.get(k);
+    if (!list || list.length < 2) continue;
+    let cx = 0;
+    for (const [, p] of list) cx += p.x;
+    cx /= list.length;
+    const top = Math.min(...list.map(([, p]) => p.y));
+    const bottom = Math.max(...list.map(([, p]) => p.y));
+    const eldest = list.find(([, p]) => p.y === top);
+    const fam = k !== 'c' ? P(eldest[0])?.family : '';
+    const label = ((fam ? `${fam} · ` : '') + SIDE_NAMES[k]).toUpperCase();
+    c.save();
+    c.font = `600 ${fs}px ${serif}`;
+    c.letterSpacing = '0.8px';
+    const w = c.measureText(label).width;
+    const h = fs + 3;
+    // above the land, then below it, then nudged left or right, until it overlaps nothing
+    const ys = k === 'c' ? [Y(bottom) + R + 7, Y(top) - R - 7] : [Y(top) - R - 7, Y(bottom) + R + 7];
+    let spot = null;
+    for (const yy of ys) {
+      for (const dx of [0, -w / 2, w / 2, -w, w]) {
+        const r = { x: Math.max(IN.l + 2, Math.min(IN.r - w - 2, X(cx) - w / 2 + dx)), y: yy - h / 2, w, h };
+        if (free(r)) {
+          spot = r;
+          break;
+        }
+      }
+      if (spot) break;
+    }
+    if (spot) {
+      c.fillStyle = LAND[k];
+      halo(label, spot.x, spot.y + h / 2);
+      taken.push(spot);
+    }
+    c.restore();
+  }
+
+  // the part on screen: mist outside it, red corner brackets around it
+  const fx = Math.max(IN.l, X(vx0)), fy = Math.max(IN.t, Y(vy0)), fx1 = Math.min(IN.r, X(vx1)), fy1 = Math.min(IN.b, Y(vy1));
+  c.fillStyle = 'rgba(60,45,25,0.10)';
+  c.beginPath();
+  c.rect(IN.l, IN.t, IN.r - IN.l, IN.b - IN.t);
+  if (fx1 > fx && fy1 > fy) c.rect(fx1, fy, fx - fx1, fy1 - fy); // a hole, wound the other way
+  c.fill('evenodd');
+  if (fx1 > fx && fy1 > fy) {
+    const L2 = Math.min(9, (fx1 - fx) / 3, (fy1 - fy) / 3);
+    c.strokeStyle = SEAL;
+    c.lineWidth = 1.6;
+    c.beginPath();
+    for (const [ax, ay, dx, dy] of [[fx, fy, 1, 1], [fx1, fy, -1, 1], [fx, fy1, 1, -1], [fx1, fy1, -1, -1]]) {
+      c.moveTo(ax + dx * L2, ay);
+      c.lineTo(ax, ay);
+      c.lineTo(ax, ay + dy * L2);
     }
     c.stroke();
+    c.strokeStyle = 'rgba(184,50,30,0.35)';
+    c.lineWidth = 0.7;
+    c.strokeRect(fx, fy, fx1 - fx, fy1 - fy);
   }
-  // people: small ink circles in their side's colour; you and whoever is picked in seal red
-  const self = selfId();
-  const r = Math.max(1.6, Math.min(3.2, 30 * s));
-  for (const [id, p] of pos) {
-    const red = id === ui.selected || id === self;
+
+  c.restore();
+
+  // where this part sits in the whole family: a bar, with the map's stretch and the screen marked
+  if (follow) {
+    const sy = IN.b + 5;
+    const bx = (x) => IN.l + ((x - x0) / (x1 - x0)) * (IN.r - IN.l);
+    c.fillStyle = 'rgba(60,45,25,0.12)';
+    c.fillRect(IN.l, sy, IN.r - IN.l, 5);
+    // little ticks where there are people, so the bar shows where the family is thick or thin
+    c.fillStyle = 'rgba(60,45,25,0.35)';
+    for (const p of pos.values()) c.fillRect(bx(p.x), sy + 1, 0.8, 3);
+    const mx0 = (IN.l - ox) / s, mx1 = (IN.r - ox) / s;
+    c.strokeStyle = 'rgba(60,45,25,0.7)';
+    c.lineWidth = 0.8;
+    c.strokeRect(bx(mx0), sy - 0.5, bx(mx1) - bx(mx0), 6);
+    c.fillStyle = SEAL;
+    c.fillRect(bx(Math.max(x0, vx0)), sy, Math.max(2, bx(Math.min(x1, vx1)) - bx(Math.max(x0, vx0))), 5);
+  }
+
+  // compass: elders to the north
+  const cx = IN.r - 12, cy = IN.t + 13;
+  c.fillStyle = 'rgba(60,45,25,0.55)';
+  c.beginPath();
+  c.moveTo(cx, cy - 9); c.lineTo(cx + 2.4, cy); c.lineTo(cx, cy + 9); c.lineTo(cx - 2.4, cy); c.closePath();
+  c.moveTo(cx - 9, cy); c.lineTo(cx, cy - 2); c.lineTo(cx + 9, cy); c.lineTo(cx, cy + 2); c.closePath();
+  c.fill();
+  c.fillStyle = SEAL;
+  c.beginPath();
+  c.moveTo(cx, cy - 9); c.lineTo(cx + 2.4, cy); c.lineTo(cx - 2.4, cy); c.closePath();
+  c.fill();
+  c.beginPath();
+  c.arc(cx, cy, 6, 0, 7);
+  c.strokeStyle = 'rgba(60,45,25,0.35)';
+  c.lineWidth = 0.6;
+  c.stroke();
+
+  // title cartouche and a double border, like an old map
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  c.font = `600 ${big ? 11 : 9.5}px ${serif}`;
+  c.fillStyle = '#1E1B17';
+  const title = (($('#tree-name').textContent || 'Family') + ' · map').toUpperCase();
+  c.save();
+  c.letterSpacing = '1.5px';
+  c.fillText(title, IN.l + 2, 12);
+  c.restore();
+  c.strokeStyle = 'rgba(60,45,25,0.6)';
+  c.lineWidth = 1;
+  c.strokeRect(3.5, 3.5, W - 7, H - 7);
+  c.lineWidth = 0.5;
+  c.strokeRect(6.5, 6.5, W - 13, H - 13);
+  c.fillStyle = 'rgba(60,45,25,0.6)';
+  for (const [qx, qy] of [[5, 5], [W - 5, 5], [5, H - 5], [W - 5, H - 5]]) {
     c.beginPath();
-    c.arc(X(p.x), Y(p.y), red ? r + 1.2 : r, 0, 7);
-    c.fillStyle = red ? SEAL : '#f7f3eb';
+    c.moveTo(qx, qy - 2.5); c.lineTo(qx + 2.5, qy); c.lineTo(qx, qy + 2.5); c.lineTo(qx - 2.5, qy); c.closePath();
     c.fill();
-    c.lineWidth = 1.2;
-    c.strokeStyle = red ? SEAL : ink(id);
-    c.stroke();
   }
-  // the part on screen
-  c.strokeStyle = SEAL;
-  c.lineWidth = 1.5;
-  c.strokeRect(X(vx0), Y(vy0), (vx1 - vx0) * s, (vy1 - vy0) * s);
 }
 if (mini) {
   const go = (e, instant) => {
     if (!miniFrame) return;
-    const r = mini.getBoundingClientRect();
-    const z = r.width / (mini.clientWidth || r.width) || 1;
-    const x = ((e.clientX - r.left) / z - miniFrame.ox) / miniFrame.s;
-    const y = ((e.clientY - r.top) / z - miniFrame.oy) / miniFrame.s;
+    const r = miniC.getBoundingClientRect();
+    const z = r.width / (miniC.clientWidth || r.width) || 1;
+    const mx = (e.clientX - r.left) / z, my = (e.clientY - r.top) / z;
+    const st = miniFrame.strip;
+    if (st && my >= st.y - 4) {
+      // the bar: along the whole family, keeping the height you're at
+      const v2 = viewport.view();
+      const x = st.x0 + Math.max(0, Math.min(1, (mx - st.l) / (st.r - st.l))) * (st.x1 - st.x0);
+      return viewport.centerOn(x, (v2.height / 2 - v2.ty) / v2.k, v2.k, instant);
+    }
+    const x = (mx - miniFrame.ox) / miniFrame.s;
+    const y = (my - miniFrame.oy) / miniFrame.s;
     viewport.centerOn(x, y, viewport.view().k, instant);
   };
   let dragging = false;
-  mini.addEventListener('pointerdown', (e) => {
+  miniC.addEventListener('pointerdown', (e) => {
     dragging = true;
-    mini.setPointerCapture(e.pointerId);
+    miniC.setPointerCapture(e.pointerId);
     go(e, false);
   });
-  mini.addEventListener('pointermove', (e) => dragging && go(e, true));
-  mini.addEventListener('pointerup', () => (dragging = false));
+  miniC.addEventListener('pointermove', (e) => dragging && go(e, true));
+  miniC.addEventListener('pointerup', () => (dragging = false));
+  $('#minimap-size').addEventListener('click', () => {
+    setSetting('bigMap', !L.bigMap);
+    $('#minimap-size').title = L.bigMap ? 'Smaller map' : 'Bigger map';
+    drawMinimap();
+  });
 }
 
 function centerOnMe() {
@@ -1456,8 +1747,7 @@ function openBirthdays() {
             .join('') || '<li class="muted">Nothing in the next three months.</li>'
         }
       </ul>
-      ${missing ? `<p class="fine">${plural(missing, 'living person has', 'living people have')} no exact birthday yet. Add the day and month in their Details to see them here.</p>` : ''}
-      <p class="fine">Amavasai and thithi days are worked out by Vamsam for sunrise on this computer’s clock; a local panchangam has the final word.</p>
+      <p class="fine">${missing ? `${plural(missing, 'living person has', 'living people have')} no exact birthday yet: add the day and month in their Details. ` : ''}Amavasai and thithi days are worked out for sunrise on this computer’s clock; a local panchangam has the final word.</p>
       <div class="actions spread">
         <label class="check-line"><input type="checkbox" id="show-amavasai"${L.showAmavasai !== false ? ' checked' : ''}> Show Amavasai</label>
         <button class="btn primary" value="ok">Done</button>

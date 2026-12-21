@@ -289,4 +289,15 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Departed people's panel: next yearly thithi date and the next Amavasai.
 - Automatic updates wait until no dialog is open.
 
+## Done in 0.10.2
+- Map redrawn like a game map: parchment with a border, each side of the family a coloured land with a
+  coastline, generations as named rows, family lines as roads, pins for you and the picked person, a
+  compass and the tree's name. For a family much wider than the screen it follows you (about two and a
+  half screens around the view) with a bar below for where that is in the whole family. ⤢ makes it bigger.
+- More quiet ink details behind the tree: a temple tower on the far ridge, clouds, a second flock,
+  reeds with ripples, petals.
+- Smaller windows: the bars over the tree stay on one line and the colour key gives way; the tree's name
+  shortens before anything else in the top bar; the birthdays button stays (Redo goes first).
+- Coming up fits any window: one scrolling list, the heading and Done always in view.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.
