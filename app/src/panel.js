@@ -191,7 +191,7 @@ export function renderPanel(el, id, ctx) {
       ${field(id, 'middle', 'Middle name', { placeholder: 'Optional' })}
       ${field(id, 'family', 'Family name')}
       ${field(id, 'nativeName', 'Name in Tamil', { wide: true, tamil: true, placeholder: 'e.g. மீனா' })}
-      <p class="fine wide tamil-help">Type it, paste it (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+V) from a message, or use the keyboard button.</p>
+      <p class="fine wide tamil-help">Type it, paste it (${/Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`) ? '⌘' : 'Ctrl'}+V) from a message, or use the keyboard button.</p>
       <div class="fld"><label for="f-gender">Gender</label>
         <select id="f-gender" data-field="gender">${opts([['', '—'], ['male', 'Male'], ['female', 'Female'], ['other', 'Other']], p.gender || '')}</select></div>
       <div class="fld"><label for="f-relStatus">Relationship status</label>
@@ -508,7 +508,7 @@ function bind(el, id, ctx) {
   el.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
     const name = shortName(P(id));
     const others = unionsOf(id).length + parentLinks(id).length;
-    if (!(await ctx.confirm(`Remove ${name} from the tree?${others ? ' Their family links will be removed too.' : ''} You can undo this with ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Z.`, `Remove ${name}`))) return;
+    if (!(await ctx.confirm(`Remove ${name} from the tree?${others ? ' Their family links will be removed too.' : ''} You can undo this with ${/Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`) ? '⌘' : 'Ctrl'}+Z.`, `Remove ${name}`))) return;
     mutate(() => removePerson(id));
     ctx.onRemoved(id);
   });

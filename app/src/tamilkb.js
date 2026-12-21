@@ -96,7 +96,7 @@ async function paste() {
   }
   target?.focus();
   if (!text) {
-    note(`Copy the name first (from WhatsApp, a message or a website), then press ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+V in the box.`);
+    note(`Copy the name first (from WhatsApp, a message or a website), then press ${/Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`) ? '⌘' : 'Ctrl'}+V in the box.`);
     return;
   }
   edit((before, after) => {

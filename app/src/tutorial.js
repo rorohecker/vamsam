@@ -3,7 +3,7 @@
 // Written for people who don't use computers much, so it names every button by what it says
 // on screen, and uses Mac words (⌘ Command, trackpad) on a Mac.
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const IS_MAC = /Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`);
 const MOD = IS_MAC ? '⌘ Command' : 'Ctrl';
 const CLICK = IS_MAC ? 'click (press the trackpad or mouse once)' : 'click';
 

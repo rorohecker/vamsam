@@ -27,7 +27,8 @@ const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side:
 /** Who relationships are worked out from: the person picked in "related to", else you. */
 const fromId = () => (ui.from && P(ui.from) ? ui.from : selfId());
 const T = window.__TAURI__;
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+// platform alone is enough on a real Mac; userAgent covers WebViews and tests that only spoof UA
+const IS_MAC = /Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`);
 const MOD = IS_MAC ? '⌘' : 'Ctrl';
 
 const svg = $('#tree');
@@ -207,6 +208,7 @@ function clearSide() {
   ui.side = '';
   ui.sideOf = null;
   renderAll();
+  fitSoon();
 }
 
 /**
@@ -351,7 +353,7 @@ function renderFinder() {
   if (document.activeElement !== inp) {
     // given + family name (middle names make it too long to see the family name); full name on hover
     inp.value = sp ? [sp.given, sp.family].filter(Boolean).join(' ') || fullName(sp) : '';
-    inp.title = sp ? `${fullName(sp)} — find someone (Ctrl+F)` : 'Find someone (Ctrl+F)';
+    inp.title = sp ? `${fullName(sp)} — find someone (${MOD}+F)` : `Find someone (${MOD}+F)`;
     // a long name gets a slightly smaller font rather than being cut off
     inp.style.fontSize = '';
     const over = () => inp.scrollWidth > inp.clientWidth + 1;
@@ -489,7 +491,6 @@ const mini = $('#minimap');
 const miniC = $('#minimap-c');
 let miniFrame = null;
 const GEN_NAMES = { '-3': 'Great-grandparents', '-2': 'Grandparents', '-1': 'Parents', 0: 'Your generation', 1: 'Children', 2: 'Grandchildren', 3: 'Great-grandchildren' };
-const SIDE_NAMES = { p: 'Dad’s side', m: 'Mum’s side', c: 'Your family', in: 'By marriage' };
 const PARCH = '#f3ecdc';
 
 /** Draws the overview map: like a map in a game, the family's sides are lands, generations are rows. */
@@ -558,9 +559,9 @@ function drawMinimap() {
   c.beginPath();
   c.rect(IN.l, IN.t - 2, IN.r - IN.l, IN.b - IN.t + 2);
   c.clip();
-  // lands: each side of the family is a territory with a coastline. Each person is a patch of
-  // land, and ties inside a side (partners, parents and children) are joined, so a branch reads
-  // as one country rather than a cluster of islands
+  // lands: each side of the family is a soft territory. Each person is a patch of land, and
+  // ties inside a side (partners, parents and children) are joined, so a branch reads as one
+  // country. Side colours stay; the Key already names them — no "Dad’s side" labels on the map.
   const sides = ui.sides || new Map();
   const rowsY = [...new Set([...pos.values()].map((p) => Math.round(p.y)))].sort((a, b) => a - b);
   const rowGap = rowsY.length > 1 ? (rowsY[1] - rowsY[0]) * s : 60;
@@ -603,24 +604,17 @@ function drawMinimap() {
   for (const k of ['in', 'm', 'p', 'c']) {
     const list = groups.get(k);
     if (!list) continue;
-    lc.clearRect(0, 0, W, H);
-    blob(k, list, R + 1.4, LAND[k]);
-    lc.globalCompositeOperation = 'destination-out';
-    blob(k, list, R, '#000');
-    lc.globalCompositeOperation = 'source-over';
-    c.globalAlpha = 0.55;
-    c.drawImage(land, 0, 0, W, H);
+    // one soft fill, then a thin coast ring — enough to read as land without heavy contouring
     lc.clearRect(0, 0, W, H);
     blob(k, list, R, LAND[k]);
-    c.globalAlpha = 0.15;
+    c.globalAlpha = 0.2;
     c.drawImage(land, 0, 0, W, H);
-    // a fainter contour inside, like the shading on an old map's coast
     lc.clearRect(0, 0, W, H);
-    blob(k, list, R, LAND[k]);
+    blob(k, list, R + 1.2, LAND[k]);
     lc.globalCompositeOperation = 'destination-out';
-    blob(k, list, R - 2.2, '#000');
+    blob(k, list, R - 0.6, '#000');
     lc.globalCompositeOperation = 'source-over';
-    c.globalAlpha = 0.18;
+    c.globalAlpha = 0.42;
     c.drawImage(land, 0, 0, W, H);
     c.globalAlpha = 1;
   }
@@ -656,10 +650,11 @@ function drawMinimap() {
   });
   c.setLineDash([]);
 
-  // roads: one quiet line from each couple to their children
-  c.lineWidth = 0.8;
+  // roads: partner ties and a quiet curve down to each child — clearer than the old faint stroke
+  c.lineWidth = big ? 1.1 : 0.95;
   c.lineCap = 'round';
-  c.strokeStyle = 'rgba(60,45,25,0.38)';
+  c.lineJoin = 'round';
+  c.strokeStyle = 'rgba(60,45,25,0.5)';
   c.beginPath();
   for (const u of Object.values(S.unions)) {
     const ps = u.partners.filter((p) => pos.has(p)).map((p) => pos.get(p));
@@ -679,13 +674,15 @@ function drawMinimap() {
   // towns: everyone is a small dot in their side's ink
   for (const [id, p] of pos) {
     c.beginPath();
-    c.arc(X(p.x), Y(p.y), big ? 2 : 1.6, 0, 7);
+    c.arc(X(p.x), Y(p.y), big ? 2.2 : 1.8, 0, 7);
     c.fillStyle = INK[sides.get(id) || 'in'];
     c.fill();
+    c.strokeStyle = 'rgba(243,236,220,0.7)';
+    c.lineWidth = 0.7;
+    c.stroke();
   }
 
-  // names: pins for you and whoever is picked first, then each land's name above (or, for your
-  // own family, below) its people, moved along until it overlaps nothing already written
+  // pins only: you and whoever is picked. Side names stay off the map (the Key covers them).
   const halo = (text, x, y) => {
     c.lineWidth = 4;
     c.strokeStyle = PARCH;
@@ -693,9 +690,6 @@ function drawMinimap() {
     c.strokeText(text, x, y);
     c.fillText(text, x, y);
   };
-  const free = (r) =>
-    r.x >= IN.l && r.x + r.w <= IN.r && r.y >= IN.t && r.y + r.h <= IN.b &&
-    !taken.some((t) => r.x < t.x + t.w + 8 && t.x < r.x + r.w + 8 && r.y < t.y + t.h + 2 && t.y < r.y + r.h + 2);
   const pin = (id, text) => {
     const p = pos.get(id);
     if (!p) return;
@@ -721,45 +715,6 @@ function drawMinimap() {
   };
   if (ui.selected && ui.selected !== self) pin(ui.selected, shortName(P(ui.selected)));
   if (self) pin(self, 'You');
-  c.textAlign = 'left';
-  c.textBaseline = 'middle';
-  const fs = big ? 11 : 10;
-  for (const k of ['c', 'p', 'm']) {
-    const list = groups.get(k);
-    if (!list || list.length < 2) continue;
-    let cx = 0;
-    for (const [, p] of list) cx += p.x;
-    cx /= list.length;
-    const top = Math.min(...list.map(([, p]) => p.y));
-    const bottom = Math.max(...list.map(([, p]) => p.y));
-    const eldest = list.find(([, p]) => p.y === top);
-    const fam = k !== 'c' ? P(eldest[0])?.family : '';
-    const label = ((fam ? `${fam} · ` : '') + SIDE_NAMES[k]).toUpperCase();
-    c.save();
-    c.font = `700 ${fs}px ${sans}`;
-    c.letterSpacing = '0.5px';
-    const w = c.measureText(label).width;
-    const h = fs + 3;
-    // above the land, then below it, then nudged left or right, until it overlaps nothing
-    const ys = k === 'c' ? [Y(bottom) + R + 7, Y(top) - R - 7] : [Y(top) - R - 7, Y(bottom) + R + 7];
-    let spot = null;
-    for (const yy of ys) {
-      for (const dx of [0, -w / 2, w / 2, -w, w]) {
-        const r = { x: Math.max(IN.l + 2, Math.min(IN.r - w - 2, X(cx) - w / 2 + dx)), y: yy - h / 2, w, h };
-        if (free(r)) {
-          spot = r;
-          break;
-        }
-      }
-      if (spot) break;
-    }
-    if (spot) {
-      c.fillStyle = { p: '#4a4220', m: '#1f4567', c: '#7a3a1a' }[k];
-      halo(label, spot.x, spot.y + h / 2);
-      taken.push(spot);
-    }
-    c.restore();
-  }
 
   // the part on screen: mist outside it, red corner brackets around it
   const fx = Math.max(IN.l, X(vx0)), fy = Math.max(IN.t, Y(vy0)), fx1 = Math.min(IN.r, X(vx1)), fy1 = Math.min(IN.b, Y(vy1));
@@ -866,7 +821,9 @@ if (mini) {
     go(e, false);
   });
   miniC.addEventListener('pointermove', (e) => dragging && go(e, true));
-  miniC.addEventListener('pointerup', () => (dragging = false));
+  const stopMini = () => (dragging = false);
+  miniC.addEventListener('pointerup', stopMini);
+  miniC.addEventListener('pointercancel', stopMini);
   $('#minimap-size').addEventListener('click', () => {
     setSetting('bigMap', !L.bigMap);
     $('#minimap-size').title = L.bigMap ? 'Smaller map' : 'Bigger map';
@@ -2776,6 +2733,8 @@ $('#side-pills').addEventListener('click', (e) => {
   ui.sideOf = b.dataset.side ? sideBase() : null;
   ui.side = b.dataset.side;
   renderAll();
+  // frame whoever remains so elders aren't tucked under the filter buttons
+  fitSoon();
   if (ui.side) {
     const f = sideBase();
     const { parent } = familySide(f, ui.side);
@@ -3094,7 +3053,7 @@ window.addEventListener('resize', () => {
 
 /* ---------------- start ---------------- */
 
-if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
+if (IS_MAC) {
   document.querySelectorAll('kbd').forEach((k) => (k.textContent = k.textContent.replace(/^Ctrl/, '⌘')));
   document.querySelectorAll('[title*="Ctrl"]').forEach((el) => (el.title = el.title.replace(/Ctrl\+/g, '⌘')));
 }

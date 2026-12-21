@@ -353,11 +353,38 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   const v = { tx: 0, ty: 0, k: 1 };
   // While the tree moves, the ink-brush filters are paused (they are by far the slowest thing to
   // draw, and redrawing them at every step made zooming judder); they come back once it rests.
+  // Pause by removing the SVG filter attribute — a CSS `filter: none` override makes the filtered
+  // groups vanish on Safari/WebKit (the Mac app) while Chromium still draws them. Only the layers
+  // that actually use a filter are touched, so labels and hit targets keep painting as usual.
+  const FILTERED = ['#l-deco', '#l-edges', '#l-wash', '#l-enso'];
   let restTimer = 0;
+  const pauseFilters = () => {
+    for (const sel of FILTERED) {
+      const el = world.querySelector(sel);
+      if (!el || el.dataset.filterPaused != null) continue;
+      el.dataset.filterPaused = el.getAttribute('filter') || '';
+      el.removeAttribute('filter');
+    }
+  };
+  const resumeFilters = () => {
+    for (const sel of FILTERED) {
+      const el = world.querySelector(sel);
+      if (!el || el.dataset.filterPaused == null) continue;
+      const f = el.dataset.filterPaused;
+      delete el.dataset.filterPaused;
+      if (f) el.setAttribute('filter', f);
+    }
+  };
   const moving = () => {
-    if (!svg.classList.contains('is-moving')) svg.classList.add('is-moving');
+    if (!svg.classList.contains('is-moving')) {
+      svg.classList.add('is-moving');
+      pauseFilters();
+    }
     clearTimeout(restTimer);
-    restTimer = setTimeout(() => svg.classList.remove('is-moving'), 200);
+    restTimer = setTimeout(() => {
+      svg.classList.remove('is-moving');
+      resumeFilters();
+    }, 200);
   };
   /** Draws the current view now (inside an animation frame). */
   const write = () => {
@@ -448,7 +475,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     if (!glide) glide = requestAnimationFrame(glideStep);
   };
 
-  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const MAC = /Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`);
   svg.addEventListener(
     'wheel',
     (e) => {
@@ -512,8 +539,8 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       apply();
     }
   });
-  svg.addEventListener('pointerup', () => {
-    if (drag && !drag.moved) {
+  const endDrag = (e) => {
+    if (drag && !drag.moved && e?.type !== 'pointercancel') {
       const add = drag.target.closest?.('.add-parents');
       if (add) onAddParents?.(add.dataset.id);
       const unfold = drag.target.closest?.('.unfold');
@@ -524,7 +551,9 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     }
     drag = null;
     svg.classList.remove('is-dragging');
-  });
+  };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
   svg.addEventListener('dblclick', (e) => {
     const hit = e.target.closest?.('.hit');
     if (hit) onDoubleTap(hit.dataset.id);

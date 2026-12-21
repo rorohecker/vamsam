@@ -142,7 +142,7 @@ export function bindMedia(el, personId, ctx) {
   sec.querySelectorAll('[data-remove-media]').forEach((b) =>
     b.addEventListener('click', async () => {
       const m = S.media[b.dataset.removeMedia];
-      if (!(await ctx.confirm(`Remove the recording “${m.caption || 'untitled'}”? You can undo this with ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Z.`, 'Remove'))) return;
+      if (!(await ctx.confirm(`Remove the recording “${m.caption || 'untitled'}”? You can undo this with ${/Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`) ? '⌘' : 'Ctrl'}+Z.`, 'Remove'))) return;
       mutate((s) => delete s.media[m.id]);
       ctx.onChange(true);
     }),
@@ -338,7 +338,7 @@ function openViewer(personId, startId, ctx) {
     if (act === 'remove') {
       const m = list[i];
       mutate((s) => delete s.media[m.id]);
-      ctx.toast(`Photo removed. ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Z brings it back.`);
+      ctx.toast(`Photo removed. ${/Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`) ? '⌘' : 'Ctrl'}+Z brings it back.`);
       draw();
     }
   };

@@ -306,4 +306,14 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Dad's / Mum's side: someone whose parents are in the tree but hidden by the filter (a partner's
   parents, say) no longer gets an "add their parents" button.
 
+## Done in 0.10.4
+- Mac: family connecting lines stay visible while the tree pans or zooms. Ink filters still rest for
+  smoothness, but by lifting the SVG filter attribute (a CSS `filter: none` made the lines vanish on
+  Safari/WebKit).
+- Overview map: no more "Dad's side" / "Mum's side" labels on the lands (the Key already covers that);
+  softer land fills, clearer family roads and dots.
+- Side filter frames the people who remain, so elders aren't tucked under the filter buttons.
+- Finder shortcut title uses ⌘ on a Mac; dragging the tree no longer selects names as text.
+- Pointer cancel clears a drag on the tree and the map (trackpad interruptions).
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.
