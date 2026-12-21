@@ -507,7 +507,7 @@ function drawMinimap() {
   if (mini.hidden) return;
   const big = !!L.bigMap && v.width > 720;
   mini.classList.toggle('big', big);
-  const W = big ? 380 : 250;
+  const W = big ? 420 : 290;
   const innerW = W - 24;
   // a family much wider than the screen: the map follows you, showing about two and a half screens
   // around the view in detail, with a bar along the bottom for where that is in the whole family
@@ -515,7 +515,7 @@ function drawMinimap() {
   const followS = innerW / ((vx1 - vx0) * 2.5);
   const follow = fitS < followS * 0.85;
   let s = follow ? followS : fitS;
-  const maxH = big ? 300 : 180;
+  const maxH = big ? 320 : 200;
   const strip = follow ? 12 : 0;
   // tall enough for the whole family's height at this scale, within limits
   const want = (y1 - y0) * s + 34 + strip;
@@ -536,6 +536,8 @@ function drawMinimap() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
   const serif = getComputedStyle(document.body).getPropertyValue('--mincho') || 'Georgia, serif';
+  // small writing on the map is in the plain face: it stays readable at map sizes
+  const sans = getComputedStyle(document.body).getPropertyValue('--gothic') || 'Segoe UI, sans-serif';
 
   // parchment, darker towards the edges, with faint lines of longitude and latitude
   c.fillStyle = PARCH;
@@ -632,7 +634,7 @@ function drawMinimap() {
   c.setLineDash([1.5, 3]);
   c.strokeStyle = 'rgba(80,60,30,0.22)';
   c.lineWidth = 0.7;
-  c.font = `italic ${big ? 9.5 : 8.5}px ${serif}`;
+  c.font = `500 ${big ? 11 : 10}px ${sans}`;
   c.textBaseline = 'bottom';
   rows.forEach((ry, i) => {
     const yy = Y(ry) - R - 2;
@@ -643,12 +645,12 @@ function drawMinimap() {
     if (gap >= 16 && selfRow >= 0 && yy - 10 > IN.t) {
       const name = GEN_NAMES[i - selfRow];
       if (name) {
-        c.lineWidth = 2.5;
+        c.lineWidth = 3.5;
         c.strokeStyle = PARCH;
         c.strokeText(name, IN.l + 3, yy - 0.5);
-        c.fillStyle = 'rgba(80,60,30,0.7)';
+        c.fillStyle = 'rgba(60,45,25,0.85)';
         c.fillText(name, IN.l + 3, yy - 0.5);
-        taken.push({ x: IN.l + 2, y: yy - 11, w: c.measureText(name).width + 4, h: 11 });
+        taken.push({ x: IN.l + 2, y: yy - 13, w: c.measureText(name).width + 4, h: 13 });
       }
     }
   });
@@ -685,7 +687,7 @@ function drawMinimap() {
   // names: pins for you and whoever is picked first, then each land's name above (or, for your
   // own family, below) its people, moved along until it overlaps nothing already written
   const halo = (text, x, y) => {
-    c.lineWidth = 3;
+    c.lineWidth = 4;
     c.strokeStyle = PARCH;
     c.lineJoin = 'round';
     c.strokeText(text, x, y);
@@ -708,20 +710,20 @@ function drawMinimap() {
     c.beginPath();
     c.arc(px, py - 7, 1.3, 0, 7);
     c.fill();
-    c.font = `600 ${big ? 10 : 9}px ${serif}`;
+    c.font = `700 ${big ? 12.5 : 11.5}px ${sans}`;
     c.textAlign = 'left';
     c.textBaseline = 'middle';
     const w = c.measureText(text).width;
     const tx = px + 6 + w < IN.r ? px + 6 : px - 6 - w;
     c.fillStyle = SEAL;
     halo(text, tx, py - 8);
-    taken.push({ x: Math.min(px - 5, tx) - 1, y: py - 14, w: w + 12, h: 14 });
+    taken.push({ x: Math.min(px - 5, tx) - 1, y: py - 16, w: w + 12, h: 16 });
   };
   if (ui.selected && ui.selected !== self) pin(ui.selected, shortName(P(ui.selected)));
   if (self) pin(self, 'You');
   c.textAlign = 'left';
   c.textBaseline = 'middle';
-  const fs = big ? 9.5 : 7.5;
+  const fs = big ? 11 : 10;
   for (const k of ['c', 'p', 'm']) {
     const list = groups.get(k);
     if (!list || list.length < 2) continue;
@@ -734,8 +736,8 @@ function drawMinimap() {
     const fam = k !== 'c' ? P(eldest[0])?.family : '';
     const label = ((fam ? `${fam} · ` : '') + SIDE_NAMES[k]).toUpperCase();
     c.save();
-    c.font = `600 ${fs}px ${serif}`;
-    c.letterSpacing = '0.8px';
+    c.font = `700 ${fs}px ${sans}`;
+    c.letterSpacing = '0.5px';
     const w = c.measureText(label).width;
     const h = fs + 3;
     // above the land, then below it, then nudged left or right, until it overlaps nothing
@@ -752,7 +754,7 @@ function drawMinimap() {
       if (spot) break;
     }
     if (spot) {
-      c.fillStyle = LAND[k];
+      c.fillStyle = { p: '#4a4220', m: '#1f4567', c: '#7a3a1a' }[k];
       halo(label, spot.x, spot.y + h / 2);
       taken.push(spot);
     }

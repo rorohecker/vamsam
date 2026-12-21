@@ -300,4 +300,10 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   shortens before anything else in the top bar; the birthdays button stays (Redo goes first).
 - Coming up fits any window: one scrolling list, the heading and Done always in view.
 
+## Done in 0.10.3
+- Map writing is readable: larger plain lettering with a paper halo, darker colours, a slightly bigger map.
+- More ink details: a pine leaning in at the top left, a small boat on the water, far hills across the middle.
+- Dad's / Mum's side: someone whose parents are in the tree but hidden by the filter (a partner's
+  parents, say) no longer gets an "add their parents" button.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

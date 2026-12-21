@@ -146,7 +146,11 @@ export function drawTree(world, ctx) {
       sy = pos.get(kids[0].child).y - R - 66;
       // the "add their parents" mark is drawn once the lines are placed: it may slide sideways
       // to keep clear of another family's line
-      marks.push({ uid: u.id, sx, sy, lo: Math.min(...xs), hi: Math.max(...xs), child: kids[0].child, op: focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8 });
+      // their parents are in the tree, only hidden by the Dad's / Mum's side filter: no "add" mark
+      // (they aren't missing), and a lone child gets no line to nowhere
+      const hidden = u.partners.some((p) => S.people[p]);
+      if (hidden && kids.length < 2) continue;
+      if (!hidden) marks.push({ uid: u.id, sx, sy, lo: Math.min(...xs), hi: Math.max(...xs), child: kids[0].child, op: focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8 });
     }
     // Each child hangs from one branch: down from the couple, along a bar over the siblings,
     // then down to the child. Brothers and sisters share the bar, so each family reads as a group.

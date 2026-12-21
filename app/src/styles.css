@@ -797,3 +797,8 @@ body.easy-see .ink-deco { opacity: .5; } /* fewer distractions for older eyes */
   .side-pills button { padding: 0 6px; font-size: 11.5px; }
 }
 @container stage (max-width: 720px) { .people-search input { width: 100%; min-width: 0; } .side-whose { max-width: 90px; } }
+
+.ink-pine { left: 0; top: 120px; width: 220px; height: 200px; }
+.ink-boat { left: calc(38% + 230px); bottom: 26px; width: 160px; height: 60px; }
+.ink-hills { left: 0; right: 0; top: 40%; width: 100%; height: 160px; }
+@media (max-width: 900px) { .ink-pine, .ink-boat { display: none; } }
