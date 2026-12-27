@@ -754,6 +754,10 @@ body.easy-see .hint, body.easy-see .fine, body.easy-see .sub, body.easy-see .pat
 .many-row select { width: auto; }
 .t-fold { font: 700 12px var(--gothic); text-anchor: middle; pointer-events: none; }
 .fold-btn { display: block; margin-top: 10px; text-align: left; }
+.fold-note { margin: 0; }
+.hide-line { align-items: flex-start; font: 500 13px/1.45 var(--gothic); }
+.hide-line input { flex: none; margin-top: 3px; }
+.hide-line small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
 /* whose sides the side buttons are */
 .side-whose { max-width: 150px; padding: 0 10px; border-right: 1px solid var(--line); font: 700 12px var(--mincho); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-whose { display: block; line-height: 32px; }

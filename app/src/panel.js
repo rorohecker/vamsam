@@ -176,11 +176,9 @@ export function renderPanel(el, id, ctx) {
     <button class="text-btn fold-btn" data-act="many">Add several at once (a list of names)…</button>
     ${
       ctx.ancestorInfo
-        ? `<button class="text-btn fold-btn" data-act="ancestors" title="Only on this computer. The family tree itself doesn’t change.">${
-            ctx.ancestorInfo.off
-              ? `Show ${esc(shortName(p))}’s ancestors again (${ctx.ancestorInfo.count} hidden)`
-              : `Don’t show ${esc(shortName(p))}’s ancestors (${ctx.ancestorInfo.count} ${ctx.ancestorInfo.count === 1 ? 'person' : 'people'})`
-          }</button>`
+        ? `<label class="check-line hide-line"><input type="checkbox" data-act="ancestors"${ctx.ancestorInfo.off ? ' checked' : ''}>
+        <span>Don’t show ${esc(shortName(p))}’s ancestors (${ctx.ancestorInfo.count} ${ctx.ancestorInfo.count === 1 ? 'person' : 'people'})
+        <small>Only on this computer. Nobody is removed from the family tree.</small></span></label>`
         : ''
     }
     ${
@@ -188,8 +186,13 @@ export function renderPanel(el, id, ctx) {
         ? `<button class="text-btn fold-btn" data-act="fold">${
             ctx.foldInfo.folded
               ? `Show ${esc(shortName(p))}’s branch again (${ctx.foldInfo.count} hidden)`
-              : `Fold away ${esc(shortName(p))}’s branch (${ctx.foldInfo.count} ${ctx.foldInfo.count === 1 ? 'person' : 'people'}) to tidy the tree`
-          }</button>`
+              : `Fold away ${esc(shortName(p))}’s branch for now (${ctx.foldInfo.count} ${ctx.foldInfo.count === 1 ? 'person' : 'people'})`
+          }</button>
+        <p class="fine fold-note">${
+            ctx.foldInfo.folded
+              ? `Folded away for now. Nobody was deleted: press this, or the +${ctx.foldInfo.count} in the tree, to bring them back.`
+              : 'Temporary, to tidy a big tree. Nobody is deleted, and one click brings everyone back.'
+          }</p>`
         : ''
     }
   </section>
@@ -511,7 +514,7 @@ function bind(el, id, ctx) {
   });
   el.querySelector('[data-act="whoami"]')?.addEventListener('click', () => ctx.onWhoAmI());
   el.querySelector('[data-act="many"]')?.addEventListener('click', () => ctx.onAddMany?.(id));
-  el.querySelector('[data-act="ancestors"]')?.addEventListener('click', () => ctx.onAncestors?.(id));
+  el.querySelector('[data-act="ancestors"]')?.addEventListener('change', () => ctx.onAncestors?.(id));
   el.querySelector('[data-act="fold"]')?.addEventListener('click', () => ctx.onFold?.(id));
   el.querySelector('[data-act="setself"]')?.addEventListener('click', () => {
     setSelf(id);

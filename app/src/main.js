@@ -185,6 +185,7 @@ function toggleFold(id) {
     if (!hiddenBy(id).size) return;
     f.add(id);
     if (hiddenBy(id).has(ui.selected)) ui.selected = id;
+    toast(`${shortName(P(id))}’s branch is folded away for now. Nobody is deleted: click the + number under them to bring it back.`);
   }
   setFolds(f);
   renderAll();
@@ -231,19 +232,23 @@ function hideAncestors(out) {
 }
 function toggleAncestors(id) {
   const list = budsHere();
-  if (list.includes(id)) setBuds(list.filter((x) => x !== id));
-  else {
+  if (list.includes(id)) {
+    setBuds(list.filter((x) => x !== id));
+    toast(`${shortName(P(id))}’s ancestors are showing again.`);
+  } else {
     if (!ancestorsHiddenBy([id], everyone(), selfId()).hidden.size) return;
     setBuds([...list, id]);
-    toast(`${shortName(P(id))}’s ancestors are hidden, only on this computer. Click the lotus bud to show them.`);
+    toast(`${shortName(P(id))}’s ancestors are hidden, only on this computer. Untick the box or click the lotus bud to show them.`);
   }
   renderAll();
+  $('#panel [data-act="ancestors"]')?.focus({ preventScroll: true }); // the panel was redrawn: stay on the box
 }
 /** A lotus bud was clicked: the ancestors it stands for come back. */
 function openBud(union) {
-  const by = ui.buds?.get(union)?.by;
+  const { by, names } = ui.buds?.get(union) || {};
   if (!by) return;
   setBuds(budsHere().filter((id) => !by.includes(id)));
+  toast(`${names} ancestors are showing again.`);
   renderAll();
 }
 /** Someone picked who is hidden behind a lotus bud: that bud opens. */
