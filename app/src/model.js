@@ -551,6 +551,46 @@ export function applyParentFixes(fixes) {
   pruneUnions();
 }
 
+/**
+ * Who disappears when the ancestors of `ids` aren't shown, among the people in `within`: their
+ * parents, grandparents and so on, plus everyone who only belongs through those ancestors (great-
+ * uncles, cousins...). The person, their brothers and sisters, and you with everyone still tied to
+ * you, stay. Someone whose ancestors include you is skipped: that would hide you.
+ * Returns { hidden: Set, owners: [the ids that apply here] }.
+ */
+export function ancestorsHiddenBy(ids, within, self = null) {
+  const up = new Map(ids.filter((id) => S.people[id]).map((id) => [id, ancestorsOf(id)]));
+  const owners = [...up.keys()].filter((id) => within.has(id) && (id === self || !up.get(id).has(self)));
+  const gone = new Set();
+  for (const id of owners) for (const a of up.get(id)) if (a !== id && within.has(a)) gone.add(a);
+  if (!gone.size) return { hidden: gone, owners };
+  // who is tied to whom: couples, parents and children, and brothers and sisters (also half ones),
+  // who stay tied to each other when their parents aren't shown
+  const near = new Map();
+  const tie = (list) => {
+    for (const a of list) {
+      if (!near.has(a)) near.set(a, new Set());
+      for (const b of list) if (a !== b) near.get(a).add(b);
+    }
+  };
+  const kidsOf = new Map(); // parent -> all their children
+  const kidsIn = new Map(); // couple -> children
+  for (const l of Object.values(S.links)) {
+    const u = S.unions[l.union];
+    if (!u || !within.has(l.child)) continue;
+    (kidsIn.get(u.id) || kidsIn.set(u.id, []).get(u.id)).push(l.child);
+    if (l.type !== 'step') for (const p of u.partners) (kidsOf.get(p) || kidsOf.set(p, []).get(p)).push(l.child);
+  }
+  for (const u of Object.values(S.unions)) tie([...u.partners.filter((p) => within.has(p)), ...(kidsIn.get(u.id) || [])]);
+  for (const kids of kidsOf.values()) tie(kids);
+  const starts = [...owners, self].filter((id) => id && within.has(id) && !gone.has(id));
+  const before = walk(starts, (c) => near.get(c) || []);
+  const after = walk(starts, (c) => [...(near.get(c) || [])].filter((x) => !gone.has(x)));
+  const hidden = new Set(gone);
+  for (const id of before) if (!after.has(id)) hidden.add(id);
+  return { hidden, owners };
+}
+
 /** Someone's father and mother (birth or adoptive), guessing by gender when it isn't set. */
 export function fatherMother(id) {
   const ps = parentsOf(id).filter((x) => x.type !== 'step').map((x) => x.id);

@@ -154,8 +154,12 @@ export function drawTree(world, ctx) {
       // their parents are in the tree, only hidden by the Dad's / Mum's side filter: no "add" mark
       // (they aren't missing), and a lone child gets no line to nowhere
       const hidden = u.partners.some((p) => S.people[p]);
-      if (hidden && kids.length < 2) continue;
-      if (!hidden) marks.push({ uid: u.id, sx, sy, lo: Math.min(...xs), hi: Math.max(...xs), child: kids[0].child, op: focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8 });
+      const bud = ctx.buds?.get(u.id); // their ancestors were put away: a lotus bud stands for them
+      if (hidden && !bud && kids.length < 2) continue;
+      // right over whoever it was chosen for, not between them and their brothers and sisters
+      const over = bud && kids.find((l) => bud.by.includes(l.child));
+      if (over) sx = pos.get(over.child).x;
+      if (!hidden || bud) marks.push({ bud, uid: u.id, sx, sy, lo: Math.min(...xs), hi: Math.max(...xs), child: kids[0].child, op: focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8 });
     }
     // Each child hangs from one branch: down from the couple, along a bar over the siblings,
     // then down to the child. Brothers and sisters share the bar, so each family reads as a group.
@@ -228,7 +232,19 @@ export function drawTree(world, ctx) {
     mk.sx = best;
     for (const wv of own) wv.sx = best;
   }
-  for (const { sx, sy, child, op } of marks)
+  for (const { sx, sy, child, op, bud, uid } of marks) {
+    if (bud) {
+      const who = esc(bud.names);
+      ties.push(
+        `<g class="bud" data-union="${esc(uid)}" role="button" tabindex="0" aria-label="Show ${who} ancestors again (${bud.count} hidden)" opacity="${op}">` +
+          `<title>${bud.count} hidden: ${who} ancestors. Click the lotus to show them</title>` +
+          `<circle class="bud-hit" cx="${sx}" cy="${sy - 15}" r="22"/><g transform="translate(${sx} ${sy})">` +
+          `<path class="petal back" d="M0 0C-9 -3 -19 -9 -18 -21C-9 -19 -2 -10 0 0Z"/><path class="petal back" d="M0 0C9 -3 19 -9 18 -21C9 -19 2 -10 0 0Z"/>` +
+          `<path class="petal" d="M0 0C-9 -6 -14 -16 -9 -28C-3 -22 0 -12 0 0Z"/><path class="petal" d="M0 0C9 -6 14 -16 9 -28C3 -22 0 -12 0 0Z"/>` +
+          `<path class="petal front" d="M0 0C-9 -9 -9 -23 0 -34C9 -23 9 -9 0 0Z"/><path class="sepal" d="M-9 -2Q0 5 9 -2Q0 1 -9 -2Z"/></g></g>`,
+      );
+      continue;
+    }
     ties.push(
       `<g class="add-parents" data-id="${esc(child)}" role="button" tabindex="0" aria-label="Add their parents" opacity="${op}">` +
         `<title>Parents not added yet. Click to add them</title>` +
@@ -236,6 +252,7 @@ export function drawTree(world, ctx) {
         `<path d="M${sx - 5} ${sy - 11}H${sx + 5}M${sx} ${sy - 16}V${sy - 6}" stroke="#8C867B" stroke-width="1.6" stroke-linecap="round"/>` +
         `</g>`,
     );
+  }
 
   const verticals = [];
   for (const wv of wires) {
@@ -354,7 +371,7 @@ export function drawTree(world, ctx) {
 
 /* ---------------- pan & zoom ---------------- */
 
-export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap, onUnfold, onView }) {
+export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap, onUnfold, onBud, onView }) {
   const v = { tx: 0, ty: 0, k: 1 };
   // While the tree moves, the ink-brush filters are paused (they are by far the slowest thing to
   // draw, and redrawing them at every step made zooming judder); they come back once it rests.
@@ -567,11 +584,13 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       if (add) onAddParents?.(add.dataset.id);
       const unfold = drag.target.closest?.('.unfold');
       if (unfold) onUnfold?.(unfold.dataset.id);
+      const bud = drag.target.closest?.('.bud');
+      if (bud) onBud?.(bud.dataset.union);
       const hit = drag.target.closest?.('.hit');
       if (hit) onTap(hit.dataset.id);
       // a click on a family line is not empty space: don’t clear Dad’s / Mum’s side
       const onLine = drag.target.closest?.('#l-edges');
-      if (!add && !hit && !unfold && !onLine) onEmptyTap?.();
+      if (!add && !hit && !unfold && !bud && !onLine) onEmptyTap?.();
     }
     drag = null;
     svg.classList.remove('is-dragging');
@@ -592,6 +611,11 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     if (unfold && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       onUnfold?.(unfold.dataset.id);
+    }
+    const bud = e.target.closest?.('.bud');
+    if (bud && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      onBud?.(bud.dataset.union);
     }
     const hit = e.target.closest?.('.hit');
     if (hit && (e.key === 'Enter' || e.key === ' ')) {

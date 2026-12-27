@@ -2,7 +2,7 @@ import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, auntsUnclesOf, ancestorsOf, descendantsOf,
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
-  loneParentFixes, applyParentFixes, familySide, fatherMother, withRows,
+  loneParentFixes, applyParentFixes, familySide, fatherMother, withRows, ancestorsHiddenBy,
 } from './model.js';
 import { planMerge, applyMerge, sameCandidates, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
@@ -11,6 +11,7 @@ import { drawTree, makeViewport, esc, REL, resetNameWidths, INK, SEAL } from './
 import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
+import { openAddMany } from './addmany.js';
 import { loadSample } from './sample.js';
 import { dateInputs, readDate, daysUntil, ageOn, dayMonth, isApprox } from './dates.js';
 import { personStatus, starBirthday, starNames, fitPanelText } from './panel.js';
@@ -39,6 +40,7 @@ const viewport = makeViewport(svg, world, {
   onAddParents: (id) => addRelative('parent', id),
   onEmptyTap: () => clearSide(),
   onUnfold: (id) => toggleFold(id),
+  onBud: (union) => openBud(union),
   onView: () => drawMinimap(),
 });
 
@@ -142,6 +144,7 @@ function visibleSet() {
     const { people } = familySide(b, ui.side);
     out = new Set([...out].filter((id) => people.has(id)));
   }
+  hideAncestors(out);
   // folded branches: their people stay out of the drawing, counted on a "+N" under who holds them
   ui.foldCounts = new Map();
   for (const f of foldsHere()) {
@@ -193,6 +196,64 @@ function revealPerson(id) {
   for (const x of [...f]) if (hiddenBy(x).has(id)) f.delete(x), (changed = true);
   if (changed) setFolds(f);
   return changed;
+}
+
+/* ---------------- not showing someone's ancestors ---------------- */
+// Someone's parents, grandparents and so on can be put away; a lotus bud stands where they were and
+// brings them back. A choice of whoever uses this computer: kept in its settings, never in the
+// tree, so it isn't shared, merged, or seen by relatives.
+
+const budsHere = () => ((L.noAncestorsByTree || {})[tree.id] || []).filter((id) => P(id));
+const everyone = () => new Set(Object.keys(S.people));
+function setBuds(list) {
+  setSetting('noAncestorsByTree', { ...(L.noAncestorsByTree || {}), [tree.id]: [...new Set(list)] });
+}
+/** Takes the hidden ancestors out of `out`, noting which couples get a lotus bud in their place. */
+function hideAncestors(out) {
+  ui.buds = new Map();
+  const list = budsHere();
+  if (!list.length) return;
+  const all = new Set(out);
+  const { hidden, owners } = ancestorsHiddenBy(list, all, selfId());
+  if (!hidden.size) return;
+  for (const id of hidden) out.delete(id);
+  if (hidden.has(ui.selected)) ui.selected = owners.find((id) => out.has(id)) || selfId(); // picked, then put away
+  const up = new Map(owners.map((id) => [id, ancestorsOf(id)]));
+  for (const l of Object.values(S.links)) {
+    const u = S.unions[l.union];
+    if (!u || !out.has(l.child) || ui.buds.has(u.id)) continue;
+    if (!u.partners.some((p) => hidden.has(p)) || u.partners.some((p) => out.has(p))) continue;
+    const by = owners.filter((id) => u.partners.some((p) => p !== id && up.get(id).has(p)));
+    if (!by.length) continue;
+    const names = by.map((id) => `${shortName(P(id))}’s`).join(' and ');
+    ui.buds.set(u.id, { by, names, count: ancestorsHiddenBy(by, all, selfId()).hidden.size });
+  }
+}
+function toggleAncestors(id) {
+  const list = budsHere();
+  if (list.includes(id)) setBuds(list.filter((x) => x !== id));
+  else {
+    if (!ancestorsHiddenBy([id], everyone(), selfId()).hidden.size) return;
+    setBuds([...list, id]);
+    toast(`${shortName(P(id))}’s ancestors are hidden, only on this computer. Click the lotus bud to show them.`);
+  }
+  renderAll();
+}
+/** A lotus bud was clicked: the ancestors it stands for come back. */
+function openBud(union) {
+  const by = ui.buds?.get(union)?.by;
+  if (!by) return;
+  setBuds(budsHere().filter((id) => !by.includes(id)));
+  renderAll();
+}
+/** Someone picked who is hidden behind a lotus bud: that bud opens. */
+function revealAncestor(id) {
+  let list = budsHere();
+  const hides = (l) => ancestorsHiddenBy(l, everyone(), selfId()).hidden.has(id);
+  if (!list.length || !hides(list)) return false;
+  list = list.filter((x) => !hides([x]));
+  setBuds(hides(list) ? [] : list);
+  return true;
 }
 
 /**
@@ -252,7 +313,7 @@ function renderTree() {
   const from = fromId();
   const rel = from && ui.selected ? relate(from, ui.selected, from === self) : null;
   const close = closeFamily(ui.selected);
-  drawTree(world, { easy: !!L.easySee, folded: ui.foldCounts, pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
+  drawTree(world, { easy: !!L.easySee, folded: ui.foldCounts, buds: ui.buds, pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
   renderRelKey(close, (rel?.path || []).length > 1);
   drawMinimap();
   return sides;
@@ -329,6 +390,16 @@ function renderPanelNow(sides = computeSides(selfId())) {
     },
     onWhoAmI: () => openWhoAmI(),
     onFold: toggleFold,
+    onAddMany: addSeveral,
+    onAncestors: toggleAncestors,
+    ancestorInfo: (() => {
+      const id = ui.selected;
+      if (!id || !P(id)) return null;
+      const { hidden } = ancestorsHiddenBy([id], everyone(), selfId());
+      if (budsHere().includes(id)) return hidden.size ? { off: true, count: hidden.size } : null;
+      const count = [...hidden].filter((x) => ui.pos.has(x)).length;
+      return count ? { off: false, count } : null;
+    })(),
     foldInfo: (() => {
       const id = ui.selected;
       if (!id || !P(id)) return null;
@@ -462,6 +533,7 @@ function renderAll() {
 function select(id, center = false) {
   if (!P(id)) return;
   if (revealPerson(id)) center = true; // they were inside a folded branch
+  if (revealAncestor(id)) center = true; // or behind a lotus bud
   ui.selected = id;
   renderAll();
   const p = ui.pos.get(id);
@@ -2795,6 +2867,7 @@ function moveSelection(dx, dy) {
 async function addRelative(kind, personId) {
   const nid = await openAdd($('#add-dialog'), kind, personId);
   if (nid) {
+    revealAncestor(nid);
     ui.selected = nid;
     renderAll();
     const p = ui.pos.get(nid);
@@ -2803,12 +2876,27 @@ async function addRelative(kind, personId) {
   }
 }
 
+/** A list of brothers & sisters or children, added in one go. */
+async function addSeveral(personId) {
+  const added = await openAddMany($('#add-dialog'), personId);
+  if (!added.length) return;
+  revealPerson(added[0]);
+  revealAncestor(added[0]);
+  ui.selected = personId;
+  renderAll();
+  keepClear(personId);
+  toast(`Added ${plural(added.length, 'person', 'people')}.`, false, { label: 'Undo', run: doUndo });
+}
+
 /** Undo / redo; someone who comes back (an undone removal, a redone add) is selected and shown. */
 function stepHistory(fn) {
   const before = new Set(Object.keys(S.people));
   if (!fn()) return;
   const back = Object.keys(S.people).find((id) => !before.has(id));
-  if (back) ui.selected = back;
+  if (back) {
+    revealAncestor(back);
+    ui.selected = back;
+  }
   renderAll();
   const p = back && ui.pos.get(back);
   if (p) viewport.centerOn(p.x, p.y);

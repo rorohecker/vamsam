@@ -19,7 +19,7 @@ const TITLES = { parent: 'Add a parent', child: 'Add a child', sibling: 'Add a s
  * both are shared), not the person's own, which may be a married name. `shares` is the picked
  * "Shares which parents" value. With no parents in the tree, the person's own family name.
  */
-function siblingFamily(p, shares) {
+export function siblingFamily(p, shares) {
   const ids = shares?.startsWith('u:') ? S.unions[shares.slice(2)]?.partners || [] : shares?.startsWith('p:') ? [shares.slice(2)] : [];
   const ps = ids.map(P).filter((x) => x && x.family);
   return (ps.find((x) => x.gender === 'male') || ps[0])?.family || p.family || '';

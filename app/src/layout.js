@@ -1,7 +1,7 @@
 // Places people in rows by generation: couples side by side, children under their parents.
 // Ordering uses a few barycenter passes; spacing is then relaxed so nothing overlaps.
 
-import { P, parentsOf, parentLinks, childrenOf, partnersOf, coChildren, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst } from './model.js';
+import { P, parentsOf, parentLinks, childrenOf, partnersOf, linksOfUnion, unionsOf, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst } from './model.js';
 
 export const NODE_GAP = 128; // between partners
 export const BLOCK_GAP = 150; // between couples/singles
@@ -47,6 +47,27 @@ export function build(visible, rootId, byCloseness) {
   const list = [...visible];
   if (!list.length) return { pos, cross: 0 };
 
+  // brothers and sisters whose parents aren't drawn: not in the tree, or hidden (a side filter, a
+  // lotus bud). They belong in one row, side by side
+  const coMemo = new Map();
+  const coChildren = (id) => {
+    if (!coMemo.has(id)) {
+      const kids = parentLinks(id)
+        .filter((x) => !x.union.partners.some((p) => visible.has(p)))
+        .flatMap((x) => linksOfUnion(x.union.id).map((l) => l.child));
+      coMemo.set(id, [...new Set(kids)].filter((c) => c !== id && P(c)));
+    }
+    return coMemo.get(id);
+  };
+  // half brothers and sisters through a hidden parent
+  const halves = (id) =>
+    parentLinks(id)
+      .filter((x) => x.link.type !== 'step')
+      .flatMap((x) => x.union.partners.filter((p) => !visible.has(p)))
+      .flatMap((p) => unionsOf(p).flatMap((u) => linksOfUnion(u.id)))
+      .filter((l) => l.type !== 'step' && l.child !== id)
+      .map((l) => l.child);
+
   // 1. generations, by walking out from the root
   const gen = new Map();
   const order = new Map();
@@ -62,6 +83,7 @@ export function build(visible, rootId, byCloseness) {
         ...parentsOf(c).map((x) => [x.id, g0 - 1]),
         ...partnersOf(c).map((x) => [x.id, g0]),
         ...coChildren(c).map((x) => [x, g0]),
+        ...halves(c).map((x) => [x, g0]),
         ...childrenOf(c).map((x) => [x.id, g0 + 1]),
       ];
       for (const [n, ng] of nb) {

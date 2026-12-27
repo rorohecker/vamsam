@@ -342,4 +342,18 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   forgotten this copy before opening the installed app (opening too early left nothing running).
   A rejected restart invoke no longer kicks off a second relaunch that could cancel the first.
 
+## Done in 0.11.0 (built and installed locally; not pushed or released yet)
+- "Don't show X's ancestors" (panel): their parents, grandparents and everyone who only belongs through
+  those ancestors leave the drawing, and a lotus bud over the person brings them back. Kept in this
+  computer's settings (`noAncestorsByTree`), never in the tree, so it isn't shared or merged. Brothers and
+  sisters stay. Not offered for someone you are an ancestor of. Searching for a hidden person opens the bud.
+- "Add several at once": a list of names (brothers & sisters, or children) in one go and one undo, with
+  man / woman guessed from common Tamil names, changeable per name; flags names already in that family.
+- Layout: brothers and sisters whose parents are hidden (lotus bud, side filter) stay in one row; one could
+  drop a generation before.
+
+Ideas not started: chart photo kept with the people it lists (source for each person); "needs checking"
+flag for uncertain names, with a list; timeline of births and deaths by generation; printable poster of
+one branch; same-name helper (eight Subbaramans) showing "son of ..." in search and lists.
+
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.

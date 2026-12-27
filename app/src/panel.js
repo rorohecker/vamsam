@@ -173,6 +173,16 @@ export function renderPanel(el, id, ctx) {
       <button class="btn" data-add="sibling">Sibling</button>
       <button class="btn" data-add="partner">Partner</button>
     </div>
+    <button class="text-btn fold-btn" data-act="many">Add several at once (a list of names)…</button>
+    ${
+      ctx.ancestorInfo
+        ? `<button class="text-btn fold-btn" data-act="ancestors" title="Only on this computer. The family tree itself doesn’t change.">${
+            ctx.ancestorInfo.off
+              ? `Show ${esc(shortName(p))}’s ancestors again (${ctx.ancestorInfo.count} hidden)`
+              : `Don’t show ${esc(shortName(p))}’s ancestors (${ctx.ancestorInfo.count} ${ctx.ancestorInfo.count === 1 ? 'person' : 'people'})`
+          }</button>`
+        : ''
+    }
     ${
       ctx.foldInfo
         ? `<button class="text-btn fold-btn" data-act="fold">${
@@ -500,6 +510,8 @@ function bind(el, id, ctx) {
     ctx.onChange(true);
   });
   el.querySelector('[data-act="whoami"]')?.addEventListener('click', () => ctx.onWhoAmI());
+  el.querySelector('[data-act="many"]')?.addEventListener('click', () => ctx.onAddMany?.(id));
+  el.querySelector('[data-act="ancestors"]')?.addEventListener('click', () => ctx.onAncestors?.(id));
   el.querySelector('[data-act="fold"]')?.addEventListener('click', () => ctx.onFold?.(id));
   el.querySelector('[data-act="setself"]')?.addEventListener('click', () => {
     setSelf(id);

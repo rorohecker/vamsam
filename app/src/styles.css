@@ -735,6 +735,23 @@ body.easy-see .hint, body.easy-see .fine, body.easy-see .sub, body.easy-see .pat
 .minimap[hidden] { display: none; }
 /* folded branch: "+N" under the person */
 .unfold { cursor: pointer; }
+/* lotus bud: someone's ancestors, put away on this computer */
+.bud { cursor: pointer; }
+.bud:focus-visible { outline: none; }
+.bud-hit { fill: transparent; }
+.bud .petal { fill: #EDBFC6; stroke: #8E3D50; stroke-width: 1.2; stroke-linejoin: round; }
+.bud .petal.back { fill: #F5DADD; }
+.bud .petal.front { fill: #E3A0AD; }
+.bud .sepal { fill: #5E7A4E; }
+.bud:hover .petal { stroke: var(--seal); stroke-width: 1.7; }
+.bud:focus-visible .bud-hit { stroke: var(--seal); stroke-width: 2; }
+/* add several at once */
+.many-form textarea { width: 100%; box-sizing: border-box; }
+.many-gone { align-self: end; }
+.many-list { max-height: 220px; overflow: auto; margin-top: 10px; border-top: 1px solid var(--line, #d9d0be); padding-top: 8px; }
+.many-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 3px 0; }
+.many-row small { color: var(--seal); }
+.many-row select { width: auto; }
 .t-fold { font: 700 12px var(--gothic); text-anchor: middle; pointer-events: none; }
 .fold-btn { display: block; margin-top: 10px; text-align: left; }
 /* whose sides the side buttons are */

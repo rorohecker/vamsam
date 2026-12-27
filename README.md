@@ -28,6 +28,8 @@ That is expected. [INSTALL.md](INSTALL.md) shows how to get past it. Vamsam upda
 | See how two people are related | Top bar: **How is [someone] related to [you]?** Click **you** to compare with someone else. |
 | Show one side | **Dad's side / Mum's side** over the tree. Click empty space or press Esc for everyone. |
 | Tidy a big tree | Pick someone, then **Fold away their branch**. Click the **+N** under them to show it again. |
+| Hide someone's ancestors | Pick them, then **Don't show their ancestors**. A lotus bud stands there instead; click it to bring them back. Only your computer changes, not the family tree. |
+| Add many people | Pick someone, then **Add several at once** and type a list of names. |
 | Move around | Drag the tree. Mouse wheel zooms. The small map in the corner jumps anywhere. |
 | See dates coming up | The cake button at the top: birthdays, anniversaries, Amavasai, thithis. |
 | Share with family | **⋯ → Share with family…** (whole tree or one side). Send the password separately. |
