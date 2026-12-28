@@ -91,6 +91,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }} # this job has no checkout for gh to read it from
         run: |
           tag="${GITHUB_REF_NAME}"
           gh release download "$tag" -p latest.json -O latest.json
