@@ -26,11 +26,11 @@ That is expected. [INSTALL.md](INSTALL.md) shows how to get past it. Vamsam upda
 | Start a tree | Fill in your own name on the first screen, then **Parent / Child / Sibling / Partner** to add family. |
 | Find someone | Type in **Search anyone** (names, Tamil names, nicknames, "Periyappa", places). |
 | See how two people are related | Top bar: **How is [someone] related to [you]?** Click **you** to compare with someone else. |
-| Show one side | **Dad's side / Mum's side** over the tree. Click empty space or press Esc for everyone. |
+| Show one side | **Dad's side / Mum's side** over the tree. Click someone else to see that side of *their* family. Click empty space or press Esc for everyone. |
 | Tidy a big tree | Pick someone, then **Fold away their branch for now**. It's temporary and deletes nobody: click the **+N** under them to show it again. |
 | Hide someone's ancestors | Pick them, then tick **Don't show their ancestors**. A lotus bud stands there instead; click it, or untick the box, to bring them back. Only your computer changes, not the family tree. |
 | Add many people | Pick someone, then **Add several at once** and type a list of names. |
-| Move around | Drag the tree. Mouse wheel zooms. The small map in the corner jumps anywhere. |
+| Move around | Drag the tree, or hold an arrow key. Mouse wheel zooms. The small map in the corner jumps anywhere. |
 | See dates coming up | The cake button at the top: birthdays, anniversaries, Amavasai, thithis. |
 | Share with family | **⋯ → Share with family…** (whole tree or one side). Send the password separately. |
 | Bring in their changes | Open the file they sent back, then **Review their changes**. Tick what to keep. |

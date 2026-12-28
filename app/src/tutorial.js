@@ -79,7 +79,7 @@ const PAGES = [
     art: art.move,
     body: `
       <ol>
-        <li><b>Move the tree:</b> press and hold on the paper, then drag.${IS_MAC ? ' On a trackpad you can also slide two fingers.' : ''}</li>
+        <li><b>Move the tree:</b> press and hold on the paper, then drag.${IS_MAC ? ' On a trackpad you can also slide two fingers.' : ''} The arrow keys move it too: hold one down.</li>
         <li><b>Make it bigger or smaller:</b> ${IS_MAC ? 'pinch or spread two fingers on the trackpad' : 'turn the mouse wheel'}, or use the <b>+</b> and <b>−</b> buttons at the bottom right.</li>
         <li><b>Pick a person:</b> ${CLICK} their circle. A red seal marks them, and their details open on the right.</li>
         <li><b>Lost?</b> The ⌖ button at the bottom right brings you back to yourself.</li>
@@ -131,7 +131,7 @@ const PAGES = [
     body: `
       <ol>
         <li><b>Search anyone</b> (top left of the tree): type a name, a place or a word like “aunt”, then press Return${IS_MAC ? '' : ' (Enter)'}.</li>
-        <li><b>Dad’s side / Mum’s side</b> shows only that half of the family of whoever is picked.</li>
+        <li><b>Dad’s side / Mum’s side</b> shows only that half of the family of whoever is picked. Pick someone else to see theirs.</li>
         <li><b>Ancestors</b> (at the top) shows only the people before them, <b>Descendants</b> only the people after them. <b>Everyone</b> shows the whole tree again.</li>
         <li><b>To see everyone again</b>, ${CLICK.split(' (')[0]} an empty part of the paper or press <b>Esc</b>.</li>
         <li>The box at the top, <b>How is … related to you?</b>, tells you what you call anyone, in English and Tamil.</li>

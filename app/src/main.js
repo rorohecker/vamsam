@@ -22,8 +22,8 @@ import { openTutorial } from './tutorial.js';
 
 const $ = (s) => document.querySelector(s);
 // from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on one person's family.
-// sideOf: whose family the side filter shows. It is fixed when the filter is turned on and stays put while
-// others are picked or added; only a tap on empty space (or "Both sides") lets it go.
+// sideOf: whose family the side filter shows. Picking someone moves it to them; adding people leaves it
+// where it is, and a tap on empty space (or "Both sides") lets it go.
 const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side: '', sideOf: null };
 /** Who relationships are worked out from: the person picked in "related to", else you. */
 const fromId = () => (ui.from && P(ui.from) ? ui.from : selfId());
@@ -42,6 +42,7 @@ const viewport = makeViewport(svg, world, {
   onUnfold: (id) => toggleFold(id),
   onBud: (union) => openBud(union),
   onView: () => drawMinimap(),
+  bounds: () => treeBounds(),
 });
 
 /* ---------------- small helpers ---------------- */
@@ -262,8 +263,8 @@ function revealAncestor(id) {
 }
 
 /**
- * Whose Dad's/Mum's side the filter shows: the person it was turned on for while it is on,
- * otherwise whoever is selected (you, if no one is).
+ * Whose Dad's/Mum's side the filter shows: while it is on, whoever was picked last; otherwise
+ * whoever is selected (you, if no one is).
  */
 const sideBase = () =>
   ui.side && P(ui.sideOf) ? ui.sideOf : ui.selected && P(ui.selected) ? ui.selected : selfId();
@@ -477,7 +478,7 @@ function renderFinder() {
     b.title = missing
       ? `${mine ? 'Your' : whose} ${s === 'dad' ? 'father' : 'mother'} isn’t in the tree yet`
       : s && s === ui.side
-        ? 'Stays on while you pick or add people. Click empty space (or press Esc) to see everyone.'
+        ? 'Click someone to see this side of their family. Click empty space (or press Esc) to see everyone.'
         : '';
     b.textContent = s ? `${s === 'dad' ? 'Dad’s' : 'Mum’s'} side` : 'Both sides';
   });
@@ -540,15 +541,23 @@ function select(id, center = false) {
   if (revealPerson(id)) center = true; // they were inside a folded branch
   if (revealAncestor(id)) center = true; // or behind a lotus bud
   ui.selected = id;
+  // with Dad's / Mum's side on, picking someone shows that side of *their* family
+  const moved = ui.side && ui.sideOf !== id;
+  if (moved) ui.sideOf = id;
   renderAll();
+  if (moved) sideMissing();
   const p = ui.pos.get(id);
-  if (!p) {
-    if (ui.side)
-      toast(`${shortName(P(id))} isn’t on the side being shown. Click empty space (or press Esc) to see everyone.`);
-    return;
-  }
+  if (!p) return;
   if (center) viewport.centerOn(p.x, p.y);
   else keepClear(id);
+}
+
+/** Says why so few people are left when that parent isn't in the tree. */
+function sideMissing() {
+  if (!ui.side) return;
+  const f = sideBase();
+  const { parent } = familySide(f, ui.side);
+  if (!parent) toast(`${f === selfId() ? 'Your' : `${shortName(P(f))}’s`} ${ui.side === 'dad' ? 'father' : 'mother'} isn’t in the tree yet, so only ${f === selfId() ? 'you, your brothers & sisters' : 'they, their brothers & sisters'} and children are shown.`);
 }
 
 /** Someone picked under the buttons, the map or the bars over the tree is brought into the open. */
@@ -2834,14 +2843,44 @@ $('#side-pills').addEventListener('click', (e) => {
   renderAll();
   // frame whoever remains so elders aren't tucked under the filter buttons
   fitSoon();
-  if (ui.side) {
-    const f = sideBase();
-    const { parent } = familySide(f, ui.side);
-    if (!parent) toast(`${f === selfId() ? 'Your' : `${shortName(P(f))}’s`} ${ui.side === 'dad' ? 'father' : 'mother'} isn’t in the tree yet, so only ${f === selfId() ? 'you, your brothers & sisters' : 'they, their brothers & sisters'} and children are shown.`);
-  }
+  sideMissing();
 });
 
-/** Arrow keys: jump to the nearest person in that direction. */
+/** The edges of the family as drawn, in tree units (null when nothing is). */
+function treeBounds() {
+  if (!ui.pos.size) return null;
+  const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+  for (const { x, y } of ui.pos.values()) {
+    b.x0 = Math.min(b.x0, x);
+    b.x1 = Math.max(b.x1, x);
+    b.y0 = Math.min(b.y0, y);
+    b.y1 = Math.max(b.y1, y);
+  }
+  return b;
+}
+
+/* Arrow keys glide the tree for as long as they are held. */
+const ARROWS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+const held = new Set();
+function steer() {
+  let x = 0;
+  let y = 0;
+  for (const k of held) (x += ARROWS[k][0]), (y += ARROWS[k][1]);
+  viewport.pan(x, y);
+}
+function letGo() {
+  if (!held.size) return;
+  held.clear();
+  steer();
+}
+document.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'meta') letGo(); // a Mac doesn't report keys let go while ⌘ is down
+  else if (held.delete(k)) steer();
+});
+window.addEventListener('blur', letGo);
+
+/** Shift + arrow keys: jump to the nearest person in that direction. */
 function moveSelection(dx, dy) {
   const from = ui.pos.get(ui.selected);
   if (!from) return;
@@ -3030,7 +3069,8 @@ menu.addEventListener('click', async (e) => {
 
 document.addEventListener('keydown', (e) => {
   const el = document.activeElement;
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName) || el?.isContentEditable;
+  // a ticked box isn't typing: the keys still work the tree after it
+  const typing = (/^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName) && el.type !== 'checkbox') || el?.isContentEditable;
   const dialogOpen = !!document.querySelector('dialog[open]');
   const shellShown = !$('#shell').hidden;
   const mod = e.ctrlKey || e.metaKey;
@@ -3062,10 +3102,18 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     doRedo();
   } else if (!mod && !typing && !e.altKey) {
-    const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
-    if (dir && ui.selected) {
+    const dir = ARROWS[k];
+    if (dir) {
+      // someone going through the details with the keyboard scrolls those, not the tree
+      if (!menu.hidden || el?.matches?.('#panel :focus-visible')) return;
       e.preventDefault();
-      moveSelection(...dir);
+      if (e.shiftKey) {
+        letGo();
+        if (ui.selected) moveSelection(...dir);
+      } else {
+        held.add(k);
+        steer();
+      }
     } else if (k === 'escape' && ui.side) {
       // like a tap on empty space: the Dad's/Mum's side filter goes
       e.preventDefault();

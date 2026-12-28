@@ -354,6 +354,12 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
+## Done in 0.11.1
+- Arrow keys glide the tree while held (diagonal with two keys, stops at the family's edge). Jumping to
+  the nearest person, which they did before, is Shift + arrow.
+- Dad's / Mum's side follows whoever is picked again, as before 0.8.5; adding people leaves it where it is.
+- A view animation cut short by a drag or a zoom no longer leaves the overview map in the wrong place.
+
 Ideas not started: chart photo kept with the people it lists (source for each person); "needs checking"
 flag for uncertain names, with a list; timeline of births and deaths by generation; printable poster of
 one branch; same-name helper (eight Subbaramans) showing "son of ..." in search and lists.

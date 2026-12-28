@@ -371,7 +371,7 @@ export function drawTree(world, ctx) {
 
 /* ---------------- pan & zoom ---------------- */
 
-export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap, onUnfold, onBud, onView }) {
+export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap, onUnfold, onBud, onView, bounds }) {
   const v = { tx: 0, ty: 0, k: 1 };
   // While the tree moves, the ink-brush filters are paused (they are by far the slowest thing to
   // draw, and redrawing them at every step made zooming judder); they come back once it rests.
@@ -437,15 +437,21 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   };
   let anim = null;
   let heading = null; // where a running animation ends
+  /** Something else moves the tree now: a running animation ends where it is. */
+  const stopAnim = () => {
+    cancelAnimationFrame(anim);
+    heading = null;
+  };
 
   const animateTo = (tx, ty, k) => {
-    cancelAnimationFrame(anim);
-    heading = { tx, ty, k };
+    stopAnim();
+    stopPan();
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       Object.assign(v, { tx, ty, k });
       apply();
       return;
     }
+    heading = { tx, ty, k };
     stopZoom();
     const from = { ...v };
     const t0 = performance.now();
@@ -496,10 +502,40 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     else glide = requestAnimationFrame(glideStep);
   };
   const smoothZoom = (factor, cx, cy) => {
-    cancelAnimationFrame(anim);
+    stopAnim();
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return zoomAt(factor, cx, cy);
     goal = { k: clampK((goal ? goal.k : v.k) * factor), x: cx, y: cy };
     if (!glide) glide = requestAnimationFrame(glideStep);
+  };
+
+  // Arrow keys: the tree glides while a key is held, picking up speed and slowing to a stop, and
+  // two keys together go diagonally. The middle of the screen never leaves the family.
+  const PAN_SPEED = 950; // pixels a second
+  const pan = { x: 0, y: 0, vx: 0, vy: 0, frame: 0, at: 0 };
+  const stopPan = () => {
+    cancelAnimationFrame(pan.frame);
+    Object.assign(pan, { x: 0, y: 0, vx: 0, vy: 0, frame: 0, at: 0 });
+  };
+  const panStep = (now) => {
+    const dt = Math.min(50, Math.max(1, now - (pan.at || now - 16.7)));
+    pan.at = now;
+    const ease = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1 - Math.exp(-dt / 80);
+    const both = pan.x && pan.y ? Math.SQRT1_2 : 1;
+    pan.vx += (pan.x * both * PAN_SPEED - pan.vx) * ease;
+    pan.vy += (pan.y * both * PAN_SPEED - pan.vy) * ease;
+    const { width, height } = size();
+    const b = bounds?.();
+    // the tree point in the middle, moved along one direction but not past the family's edge
+    const go = (mid, step, lo, hi) => (step > 0 ? Math.min(mid + step, Math.max(mid, hi)) : Math.max(mid + step, Math.min(mid, lo)));
+    const cx = (width / 2 - v.tx) / v.k;
+    const cy = (height / 2 - v.ty) / v.k;
+    const sx = ((pan.vx / v.k) * dt) / 1000;
+    const sy = ((pan.vy / v.k) * dt) / 1000;
+    v.tx = width / 2 - (b ? go(cx, sx, b.x0, b.x1) : cx + sx) * v.k;
+    v.ty = height / 2 - (b ? go(cy, sy, b.y0, b.y1) : cy + sy) * v.k;
+    write();
+    if (pan.x || pan.y || Math.hypot(pan.vx, pan.vy) > 8) pan.frame = requestAnimationFrame(panStep);
+    else stopPan();
   };
 
   const MAC = /Mac|iPhone|iPad/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`);
@@ -519,12 +555,12 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
         // gesture events — while those own the pinch, ignore the wheel so it isn't applied twice
         if (MAC && gesturing) return;
         stopZoom();
-        cancelAnimationFrame(anim);
+        stopAnim();
         zoomAt(Math.exp(-dy * (MAC ? 0.01 : 0.006)), x, y);
       } else if (!MAC && Math.abs(dy) >= Math.abs(e.deltaX)) smoothZoom(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.0015), x, y);
       else {
         stopZoom();
-        cancelAnimationFrame(anim);
+        stopAnim();
         v.tx -= e.deltaX / z;
         if (MAC) v.ty -= e.deltaY / z;
         apply();
@@ -546,7 +582,7 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     e.preventDefault();
     gesturing = true;
     stopZoom();
-    cancelAnimationFrame(anim);
+    stopAnim();
     const { r, z } = screen();
     zoomAt(e.scale / pinch, (e.clientX - r.left) / z, (e.clientY - r.top) / z);
     pinch = e.scale;
@@ -562,7 +598,8 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   svg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     stopZoom();
-    cancelAnimationFrame(anim);
+    stopPan();
+    stopAnim();
     drag = { x: e.clientX, y: e.clientY, tx: v.tx, ty: v.ty, z: screen().z, moved: false, target: e.target };
     svg.setPointerCapture(e.pointerId);
   });
@@ -656,6 +693,8 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
       const ty = r.height / 2 - y * k;
       if (instant) {
         stopZoom();
+        stopPan();
+        stopAnim();
         Object.assign(v, { tx, ty, k });
         apply();
       } else animateTo(tx, ty, k);
@@ -694,6 +733,14 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
      *  changes, so the person someone is looking at stays where they were on screen. */
     shift(dx, dy) {
       moveBy(dx * (heading ? heading.k : v.k), dy * (heading ? heading.k : v.k));
+    },
+    /** Glides the view while (x, y) isn't (0, 0): -1, 0 or 1 each way. (0, 0) slows to a stop. */
+    pan(x, y) {
+      if (pan.x === x && pan.y === y) return;
+      if (x || y) stopAnim();
+      pan.x = x;
+      pan.y = y;
+      if (!pan.frame) pan.frame = requestAnimationFrame(panStep);
     },
     zoom(f) {
       const r = size();
