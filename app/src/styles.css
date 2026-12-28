@@ -851,3 +851,33 @@ body.easy-see .ink-deco { opacity: .5; } /* fewer distractions for older eyes */
 /* notes: the shared one first, then your own */
 .note-box + .note-box { margin-top: 16px; }
 .note-box .fld label b { color: var(--ink); font-size: 13px; }
+
+/* ---------------- needs checking ---------------- */
+.t-check { font: 700 14px var(--gothic); fill: #8a5a0c; text-anchor: middle; pointer-events: none; }
+.to-check { pointer-events: none; }
+.check-box { margin: 10px 0 14px; }
+.check-box .check-line { align-items: flex-start; margin: 0; }
+.check-box .check-line small { display: block; font: 400 12.5px/1.4 var(--gothic); color: var(--muted); }
+.check-box.is-on { padding: 10px 12px; border-left: 4px solid #B4791A; background: #f6ecd6; border-radius: 4px; }
+.check-box .grid2 { margin-top: 8px; }
+.check-what { display: block; font: 500 13.5px/1.4 var(--gothic); color: #8a5a0c; }
+
+/* ---------------- telling apart people with the same name; deleted trees ---------------- */
+.m-is { display: block; font: 400 12.5px/1.4 var(--gothic); color: var(--muted); }
+.trash { margin: 12px 0; }
+.trash summary { cursor: pointer; font: 500 13px var(--gothic); color: var(--muted); width: fit-content; }
+
+/* ---------------- poster: only ever seen on paper ---------------- */
+/* laid out off screen, not display: none, so names can be measured */
+.poster { position: fixed; left: -100000px; top: 0; visibility: hidden; overflow: hidden; background: #fff; color: #1E1B17; }
+.poster header { height: 15mm; display: flex; justify-content: space-between; align-items: baseline; gap: 10mm; }
+.poster h1 { margin: 0; font: 700 9mm/12mm var(--mincho); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster header span { font: 400 3.5mm var(--gothic); color: #6b655b; white-space: nowrap; }
+.poster svg { display: block; width: 100%; height: calc(100% - 16mm); }
+.poster .t-name { stroke: #fff; }
+@media print {
+  html { zoom: 1 !important; } /* the text size setting is for the screen */
+  html, body { height: auto; overflow: visible; background: #fff; }
+  body > *:not(.poster) { display: none !important; }
+  .poster { position: static; visibility: visible; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

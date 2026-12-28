@@ -44,7 +44,13 @@ registers `.vamsam` files). Mac installers can only be built on a Mac: push the 
 **Installers** workflow (`.github/workflows/installers.yml`), which builds both for free. Installers are
 unsigned, so see [../INSTALL.md](../INSTALL.md) for the one-time warning steps to give relatives.
 
-Run the storage tests with `cargo test` in `app/src-tauri`.
+## Tests
+
+- Storage (Rust): `cargo test` in `app/src-tauri`.
+- Relationships, merging, layout, saving: `node app/tests/run.mjs`, or without Node run
+  `python -m http.server 5179 --directory app` and open <http://localhost:5179/tests/>.
+
+The **Installers** workflow runs both and publishes a release only if they pass.
 
 ## Releasing an update
 
@@ -65,8 +71,9 @@ by hand. Local signed builds need `TAURI_SIGNING_PRIVATE_KEY` set to that path.
 `%APPDATA%/app.vamsam.familytree/` on Windows (`~/Library/Application Support/app.vamsam.familytree/` on Mac):
 
 - `trees/<id>/tree.db`: one SQLite file per family tree; every change is saved automatically and logged in a `changelog` table
-- `trees/<id>/versions/`: the 3 most recent full copies (made on open at most hourly, or by hand)
-- `trash/`: deleted trees, moved here rather than destroyed
+- `trees/<id>/versions/`: full copies: the last 10 saved by hand, 5 from before a merge, 5 from before a restore, 3 automatic (on open, at most hourly)
+- `trash/`: deleted trees, moved here rather than destroyed (⋯ → Your family trees → Deleted trees brings them back)
+- `damaged/`: files too damaged to open, set aside when a good version was put back
 - `local.json`: this computer's settings, including **who you are** in each tree, so a shared file never carries it
 
 A `.vamsam` family file is a compacted copy of `tree.db`. "Share with family" copies drop private notes, personal terms and history.
@@ -82,6 +89,7 @@ A `.vamsam` family file is a compacted copy of `tree.db`. "Share with family" co
 | `src/panel.js` | Person panel: details, contact, private notes, family links |
 | `src/add.js` | "Add a relative" dialog (siblings default to the same parents) |
 | `src/main.js` | Screens, menus, trees/versions/share/who-am-I dialogs, search, keyboard |
+| `src/poster.js` | The printed poster / PDF |
 | `src/store.js` | Storage bridge: Rust in the app, localStorage in a browser |
 | `src-tauri/src/store.rs` | Trees, versions, export/import, sharing rules (with tests) |
 | `src-tauri/src/lib.rs` | Tauri commands |

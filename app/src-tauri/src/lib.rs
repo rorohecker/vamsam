@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use serde::Serialize;
 use std::path::Path;
-use store::{new_id, now_ms, open_db, read_meta, write_meta, Res, Store, TreeInfo, VersionInfo, MAX_MEDIA_BYTES, TABLES};
+use store::{new_id, now_ms, open_db, read_meta, write_meta, Health, Res, Store, TrashInfo, TreeInfo, VersionInfo, MAX_MEDIA_BYTES, TABLES};
 use tauri::{Manager, State};
 
 struct Current {
@@ -99,6 +99,38 @@ fn trash_tree(app: State<App>, id: String) -> Res<()> {
     app.store.trash_tree(&id)
 }
 
+#[tauri::command]
+fn list_trash(app: State<App>) -> Res<Vec<TrashInfo>> {
+    app.store.list_trash()
+}
+
+#[tauri::command]
+fn untrash_tree(app: State<App>, key: String) -> Res<String> {
+    app.store.untrash_tree(&key)
+}
+
+/// Looks for damage before a tree is opened. Async: a tree with many photos takes a moment to read.
+#[tauri::command(async)]
+fn check_tree(app: State<App>, id: String) -> Res<Health> {
+    app.store.check(&id)
+}
+
+/// Puts a saved version in place of a damaged tree, which needn't be open (or able to open).
+#[tauri::command]
+fn recover_tree(app: State<App>, id: String, version: String) -> Res<()> {
+    let mut guard = app.cur.lock().map_err(e)?;
+    if guard.as_ref().map_or(false, |c| c.id == id) {
+        *guard = None; // close the connection before swapping files
+    }
+    app.store.restore_version(&id, &version)
+}
+
+/// Opens the system's print window (also "save as PDF"). window.print() does nothing on a Mac.
+#[tauri::command]
+fn print_page(window: tauri::WebviewWindow) -> Res<()> {
+    window.print().map_err(e)
+}
+
 /* ---------- rows ---------- */
 
 #[tauri::command]
@@ -110,8 +142,8 @@ fn load_all(app: State<App>) -> Res<HashMap<String, Vec<(String, String)>>> {
             let rows = stmt
                 .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
                 .map_err(e)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(e)?;
+                .filter_map(|r| r.ok()) // an entry that can't be read was reported by `check_tree`
+                .collect::<Vec<_>>();
             out.insert(t.to_string(), rows);
         }
         Ok(out)
@@ -381,14 +413,14 @@ fn backup_to_folder_in(app: &App, dir: String, name: String, day: String, keep: 
     if !day.chars().all(|c| c.is_ascii_digit() || c == '-') || day.len() > 10 {
         return Err("Bad date".into());
     }
-    let base = format!("{} - backup ", safe_file_name(&name));
+    // the tree's own key is in the name: two trees can have the same name, and one must never
+    // overwrite the other's backup or count as one of its old ones
+    let key = with_cur!(app, c => Res::Ok(c.id[c.id.len().saturating_sub(6)..].to_string()))?;
+    let base = format!("{} ({key}) - backup ", safe_file_name(&name));
     let dest = dir.join(format!("{base}{day}.vamsam"));
     let tmp = dir.join(format!(".{base}{day}.vamsam.part"));
     with_cur!(app, c => Store::export_with(&c.conn, &tmp, false, true, None))?;
-    if dest.exists() {
-        fs::remove_file(&dest).map_err(e)?;
-    }
-    fs::rename(&tmp, &dest).map_err(e)?;
+    fs::rename(&tmp, &dest).map_err(e)?; // replaces today's earlier one in a single step
     // the oldest of this tree's backups go, beyond `keep`
     let mut mine: Vec<(String, PathBuf)> = fs::read_dir(&dir)
         .map_err(e)?
@@ -804,7 +836,12 @@ pub fn run() {
             read_tree,
             tree_path,
             backup_to_folder,
-            relaunch_app
+            relaunch_app,
+            list_trash,
+            untrash_tree,
+            check_tree,
+            recover_tree,
+            print_page
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Vamsam")
@@ -880,9 +917,18 @@ mod tests {
         }
         let mut names: Vec<String> = fs::read_dir(&dir).unwrap().map(|x| x.unwrap().file_name().to_string_lossy().to_string()).collect();
         names.sort();
-        assert_eq!(names, ["Holiday photos.vamsam", "Narayan  family tree - backup 2026-12-02.vamsam", "Narayan  family tree - backup 2026-12-03.vamsam"]);
+        let key = &id[id.len() - 6..];
+        let named = |day: &str| format!("Narayan  family tree ({key}) - backup {day}.vamsam");
+        assert_eq!(names, ["Holiday photos.vamsam".to_string(), named("2026-12-02"), named("2026-12-03")]);
+        // another tree with the same name keeps its own backups and leaves these alone
+        let twin = app.store.create_tree("Narayan: family/tree?").unwrap();
+        open(&app, &twin);
+        put(&app, "people", "p9", r#"{"id":"p9","given":"Someone else"}"#);
+        backup_to_folder_in(&app, dir.to_string_lossy().into(), "Narayan: family/tree?".into(), "2026-12-03".into(), 1).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+        open(&app, &id);
         // a backup is a whole tree, private notes included, that opens like any file
-        let p = dir.join("Narayan  family tree - backup 2026-12-03.vamsam").to_string_lossy().to_string();
+        let p = dir.join(named("2026-12-03")).to_string_lossy().to_string();
         assert!(people(&app, &p)[0].contains("private"));
         assert!(backup_to_folder_in(&app, dir.join("missing").to_string_lossy().into(), "x".into(), "2026-12-04".into(), 2).is_err());
         assert!(backup_to_folder_in(&app, dir.to_string_lossy().into(), "x".into(), "../../evil".into(), 2).is_err());

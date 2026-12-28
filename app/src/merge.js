@@ -1,7 +1,8 @@
 // Merging a family file someone sent you into your own tree.
 //
 // Every person, couple and link has a permanent id, so the same person in two copies of a tree
-// is matched exactly. Nothing changes until you've reviewed the list: each new person, changed
+// is matched exactly. Names are never used to match anyone: many relatives share a name, and a
+// change to one of them must reach only that one. Nothing changes until you've reviewed the list: each new person, changed
 // detail and removal is a line you can keep or skip. Details are compared field by field, and
 // each field's edit time (`_ft`) suggests which side is newer. Removals are told apart from
 // "never had it" by each tree's list of removed ids.
@@ -46,6 +47,8 @@ const LABELS = {
   tamilMonth: 'Tamil birth month',
   birthOrder: 'Place among brothers & sisters',
   astroUnsure: 'Star needs checking',
+  needsCheck: 'Needs checking',
+  checkNote: 'What to check',
   occupation: 'Work',
   education: 'Education',
   nativePlace: 'Native place',
@@ -87,7 +90,7 @@ export function show(key, v, rows) {
   if (empty(v)) return '—';
   if (key === 'born' || key === 'died' || key === 'since') return formatDate(v) || String(v);
   if (key === 'living') return v === false ? 'Deceased' : 'Living';
-  if (key === 'astroUnsure') return v ? 'Yes' : 'No';
+  if (key === 'astroUnsure' || key === 'needsCheck') return v ? 'Yes' : 'No';
   if (key === 'nakshatra' || key === 'nakshatra2') return NAKSHATRAS[+v]?.[0] || String(v);
   if (key === 'rasi' || key === 'rasi2') return RASIS[+v]?.[0] || String(v);
   if (key === 'tamilMonth') return TAMIL_MONTHS[+v]?.[0] || String(v);
@@ -346,6 +349,8 @@ export function planMerge(theirs) {
     else if (it.table === 'links') it.who = row('links', it.id).child || '';
     else if (it.table === 'media') it.who = row('media', it.id).person || '';
     it.whoName = it.who ? nameIn(it.who, T) : 'Others';
+    // which one of several people with that name this is
+    it.whoIs = it.who ? tellApart(it.who, S.people[it.who] ? S : T) : '';
   }
 
   const counts = {
@@ -364,6 +369,21 @@ function lifeLine(p) {
   const d = formatDate(p.died);
   if (p.living === false) return [b && `b. ${b}`, d ? `d. ${d}` : 'deceased'].filter(Boolean).join(' · ');
   return b ? `b. ${b}` : '';
+}
+
+/** "b. 1950 · child of Raman & Lakshmi · with Meena": tells people with the same name apart. */
+export function tellApart(id, rows = S) {
+  const p = rows.people[id];
+  if (!p) return '';
+  const bits = [lifeLine(p)];
+  const names = (list) => list.filter((x) => rows.people[x]).map((x) => nameIn(x, rows)).join(' & ');
+  for (const l of Object.values(rows.links)) {
+    const ps = l.child === id ? names(rows.unions[l.union]?.partners || []) : '';
+    if (ps) bits.push(`${p.gender === 'female' ? 'daughter' : p.gender === 'male' ? 'son' : 'child'} of ${ps}`);
+  }
+  const withs = Object.values(rows.unions).filter((u) => (u.partners || []).includes(id)).map((u) => names(u.partners.filter((x) => x !== id))).filter(Boolean);
+  if (withs.length) bits.push(`with ${withs.join(', ')}`);
+  return bits.filter(Boolean).join(' · ');
 }
 
 /** "Daughter of Vijay & Anne · married to Arun" — from their file, so new people make sense. */
@@ -386,37 +406,14 @@ function describeNew(id, T) {
 // A new person in their file can be marked as someone already in your tree: they aren't added
 // again, and their marriages, parents and children join the person you have.
 
-const plain = (v) =>
-  String(v || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0B80-\u0BFF]+/g, ' ')
-    .trim();
-const yearOf = (d) => /(\d{4})/.exec(String(d || ''))?.[1] || '';
+// Only the person reviewing can say so: nobody is suggested or matched because of their name.
 
-/**
- * People in your tree who could be this new person of theirs, likeliest first: { id, likely }.
- * `likely` when the given name and family (or birth) name match, and birth years don't disagree.
- */
-export function sameCandidates(theirId, T) {
-  const t = T.people[theirId] || {};
-  const tg = plain(t.given);
-  const tf = new Set([plain(t.family), plain(t.birthName)].filter(Boolean));
-  const ty = yearOf(t.born);
-  const out = [];
-  for (const p of Object.values(S.people)) {
-    if (T.people[p.id]) continue; // already matched by id
-    let score = 0;
-    if (tg && plain(p.given) === tg) score += 2;
-    else if (tg && (plain(p.nickname) === tg || plain(p.given).startsWith(tg) || tg.startsWith(plain(p.given) || '~'))) score += 1;
-    if ([plain(p.family), plain(p.birthName)].some((x) => x && tf.has(x))) score += 1;
-    const py = yearOf(p.born);
-    if (ty && py) score += ty === py ? 1 : -2;
-    if (t.gender && p.gender && t.gender !== p.gender) score -= 3;
-    out.push({ id: p.id, score, likely: score >= 3 });
-  }
-  return out.sort((a, b) => b.score - a.score || fullName(S.people[a.id]).localeCompare(fullName(S.people[b.id])));
+/** Everyone in your tree their file doesn't already have (by id), by name: { id, name, is }. */
+export function joinChoices(T) {
+  return Object.values(S.people)
+    .filter((p) => !T.people[p.id])
+    .map((p) => ({ id: p.id, name: fullName(p), is: tellApart(p.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.is.localeCompare(b.is));
 }
 
 /** Their rows with each aliased person's id swapped for yours (and couples you already have reused). */

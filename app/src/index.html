@@ -63,6 +63,7 @@
         <button data-menu="trees">Your family trees… <kbd>Ctrl O</kbd></button>
         <button data-menu="export">Save a backup file…</button>
         <button data-menu="share">Share with family…</button>
+        <button data-menu="poster">Print or save as PDF…</button>
         <button data-menu="import">Open a family file…</button>
         <button data-menu="merge">Merge changes from a family file…</button>
         <button data-menu="branch" id="menu-branch" class="menu-two" hidden>Make a copy of this side…</button>
@@ -73,6 +74,7 @@
         <button data-menu="bdays">Upcoming birthdays…</button>
         <button data-menu="links">Check family links…</button>
         <button data-menu="unnamed" id="menu-unnamed" hidden>People without a name…</button>
+        <button data-menu="tocheck" id="menu-tocheck" hidden>Needs checking…</button>
         <button data-menu="backup" id="menu-backup"><span>Automatic backups…</span><small class="menu-sub">off</small></button>
         <hr>
         <div class="menu-row" role="group" aria-label="Text size"><span>Text size</span>
@@ -377,6 +379,7 @@
 <dialog id="merge-dialog" class="dlg merge" aria-labelledby="merge-title"></dialog>
 <dialog id="fix-dialog" class="dlg" aria-labelledby="fix-title"></dialog>
 <dialog id="file-dialog" class="dlg" aria-labelledby="file-title"></dialog>
+<div id="poster" class="poster" aria-hidden="true"></div>
 <dialog id="help-dialog" class="dlg small" aria-labelledby="help-title">
   <form method="dialog">
     <h2 id="help-title">Keyboard shortcuts</h2>

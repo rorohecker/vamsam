@@ -229,6 +229,12 @@ export function renderPanel(el, id, ctx) {
     </div>
   </details>
 
+  <div class="check-box${p.needsCheck ? ' is-on' : ''}">
+    <label class="check-line"><input type="checkbox" data-field="needsCheck"${p.needsCheck ? ' checked' : ''}>
+      <span>Needs checking <small>Not sure of a name, date or link? A ? shows by them in the tree, for the whole family.</small></span></label>
+    ${p.needsCheck ? `<div class="grid2">${field(id, 'checkNote', 'What to check', { wide: true, placeholder: 'e.g. Ask Periyamma for the birth year' })}</div>` : ''}
+  </div>
+
   ${mediaSection(id)}
 
   <details${p.birthName || p.nickname || p.placesLived ? ' open' : ''}>
@@ -387,6 +393,7 @@ function bind(el, id, ctx) {
       mutate((s) => {
         const person = s.people[id];
         person[key] = val;
+        if (key === 'needsCheck' && !val) (delete person.needsCheck, delete person.checkNote); // settled
         if (['nakshatra', 'rasi', 'pada', 'nakshatra2', 'rasi2'].includes(key)) delete person.astroUnsure; // chosen by hand now
         if (key === 'nakshatra') {
           // a pada belongs to its star; keep it only if the star stayed the same
@@ -396,7 +403,7 @@ function bind(el, id, ctx) {
         if (key === 'pada') settleRasi(person);
       }, { key: `${id}.${key}` });
       // structural fields need the panel redrawn; text fields only the tree
-      ctx.onChange(['living', 'gender', 'relStatus', 'nakshatra', 'rasi', 'tamilMonth', 'birthTime', 'pada', 'cusp', 'nakshatra2', 'rasi2'].includes(key));
+      ctx.onChange(['needsCheck', 'living', 'gender', 'relStatus', 'nakshatra', 'rasi', 'tamilMonth', 'birthTime', 'pada', 'cusp', 'nakshatra2', 'rasi2'].includes(key));
       if (['given', 'middle', 'family', 'nickname'].includes(key)) {
         const h = el.querySelector('.p-title h2');
         if (h) h.textContent = fullName(P(id));

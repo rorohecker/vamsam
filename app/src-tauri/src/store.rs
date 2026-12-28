@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! trees/<tree-id>/tree.db            one SQLite file per family tree
-//! trees/<tree-id>/versions/<ts>__<kind>.db   up to 3 restorable full copies
+//! trees/<tree-id>/versions/<ts>__<kind>.db   restorable full copies (see `versions_kept`)
 //! trash/<tree-id>-<ts>/              deleted trees (moved, not destroyed)
 //! local.json                         this computer's own settings (who you are, text size…)
 //! ```
@@ -22,7 +22,15 @@ pub const TABLES: [&str; 6] = ["people", "unions", "links", "photos", "meta", "m
 pub const MEDIA_DATA: &str = "media_data";
 /// Largest single photo or recording accepted.
 pub const MAX_MEDIA_BYTES: usize = 60 * 1024 * 1024;
-pub const MAX_VERSIONS: usize = 3;
+/// How many versions of each kind are kept. Each kind has its own room, so the automatic ones never
+/// push out a version someone saved by hand or the one taken before a merge or a restore.
+pub fn versions_kept(kind: &str) -> usize {
+    match kind {
+        "auto" => 3,
+        "manual" => 10,
+        _ => 5,
+    }
+}
 /// Fields that never leave this computer in a shared family file.
 const PRIVATE_FIELDS: [&str; 3] = ["notes", "callLatin", "callTamil"];
 /// Automatic versions are taken when a tree is opened, at most this often.
@@ -78,6 +86,29 @@ pub struct TreeInfo {
     pub kid: Option<String>,
     /// This tree set its password (so it may change it); copies opened from a file may not.
     pub owner: bool,
+    /// The file can't be opened at all (`check` finds smaller damage).
+    pub damaged: bool,
+}
+
+/// A deleted tree that can still be brought back.
+#[derive(Serialize, Clone, Debug)]
+pub struct TrashInfo {
+    /// Its folder in the trash.
+    pub key: String,
+    pub id: String,
+    pub name: String,
+    pub people: i64,
+    pub deleted: i64,
+}
+
+/// What `check` found: `problem` is empty when the tree is fine.
+#[derive(Serialize, Clone, Debug)]
+pub struct Health {
+    pub problem: String,
+    /// Entries (people, couples…) that can't be read.
+    pub unreadable: i64,
+    /// The newest saved version that is undamaged, to go back to.
+    pub good: Option<VersionInfo>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -187,6 +218,59 @@ fn vacuum_into(conn: &Connection, dest: &Path) -> Res<()> {
     Ok(())
 }
 
+/// Reads through a tree file: the file itself, then every entry. Returns (problem, unreadable entries).
+pub fn examine(path: &Path) -> (String, i64) {
+    let conn = match Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+        Ok(c) => c,
+        Err(x) => return (x.to_string(), 0),
+    };
+    let mut problem = match conn.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)) {
+        Ok(s) if s == "ok" => String::new(),
+        Ok(s) => s,
+        Err(x) => x.to_string(),
+    };
+    let mut bad = 0;
+    for t in TABLES {
+        // older files don't have every table
+        let there: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1", [t], |r| r.get(0)).unwrap_or(0);
+        if there == 0 {
+            if t == "people" && problem.is_empty() {
+                problem = "the list of people is missing".into();
+            }
+            continue;
+        }
+        let read = (|| -> rusqlite::Result<i64> {
+            let mut n = 0;
+            let mut st = conn.prepare(&format!("SELECT data FROM {t}"))?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                if !readable(t, r.get::<_, String>(0).ok().as_deref()) {
+                    n += 1;
+                }
+            }
+            Ok(n)
+        })();
+        match read {
+            Ok(n) => bad += n,
+            Err(x) if problem.is_empty() => problem = x.to_string(),
+            Err(_) => {}
+        }
+    }
+    if problem.is_empty() && bad > 0 {
+        problem = "some entries can’t be read".into();
+    }
+    (problem, bad)
+}
+
+/// Photos are plain text (a data address); everything else is a JSON object.
+fn readable(table: &str, data: Option<&str>) -> bool {
+    match data {
+        None => false,
+        Some(_) if table == "photos" => true,
+        Some(d) => serde_json::from_str::<serde_json::Value>(d).map_or(false, |v| v.is_object()),
+    }
+}
+
 fn remove_db_files(path: &Path) {
     for suffix in ["", "-wal", "-shm"] {
         let p = PathBuf::from(format!("{}{}", path.to_string_lossy(), suffix));
@@ -255,7 +339,38 @@ impl Store {
             branch: read_meta(&conn, "branch"),
             kid: lock.as_ref().and_then(|l| l.get("kid")?.as_str().map(String::from)),
             owner: lock.as_ref().and_then(|l| l.get("owner")?.as_bool()).unwrap_or(false),
+            damaged: conn.query_row("SELECT COUNT(*) FROM people", [], |r| r.get::<_, i64>(0)).is_err(),
         })
+    }
+
+    /// A tree whose file can't be opened is still listed, under the name its last version had.
+    fn damaged_info(&self, id: &str) -> TreeInfo {
+        let last = self.list_versions(id).ok().and_then(|v| v.into_iter().next());
+        let from = last.as_ref().and_then(|v| Connection::open_with_flags(self.versions_dir(id).join(format!("{}.db", v.id)), OpenFlags::SQLITE_OPEN_READ_ONLY).ok());
+        let (name, uid) = from.as_ref().map(read_info).unwrap_or_else(|| ("Family tree".into(), String::new()));
+        TreeInfo {
+            id: id.into(),
+            name,
+            uid,
+            people: last.as_ref().map_or(0, |v| v.people),
+            updated: last.as_ref().map_or(0, |v| v.ts),
+            branch: None,
+            kid: None,
+            owner: false,
+            damaged: true,
+        }
+    }
+
+    /// Looks for damage in a tree and, if there is any, for the newest version without it.
+    pub fn check(&self, id: &str) -> Res<Health> {
+        Self::check_id(id)?;
+        let (problem, unreadable) = examine(&self.tree_db(id));
+        let good = if problem.is_empty() {
+            None
+        } else {
+            self.list_versions(id)?.into_iter().find(|v| v.people > 0 && examine(&self.versions_dir(id).join(format!("{}.db", v.id))).0.is_empty())
+        };
+        Ok(Health { problem, unreadable, good })
     }
 
     pub fn list_trees(&self) -> Res<Vec<TreeInfo>> {
@@ -264,9 +379,10 @@ impl Store {
             let entry = entry.map_err(e)?;
             let id = entry.file_name().to_string_lossy().to_string();
             if self.tree_db(&id).exists() {
-                if let Ok(i) = self.info(&id) {
-                    out.push(i);
-                }
+                out.push(match self.info(&id) {
+                    Ok(i) if !i.damaged => i,
+                    _ => self.damaged_info(&id),
+                });
             }
         }
         out.sort_by(|a, b| b.updated.cmp(&a.updated));
@@ -324,6 +440,45 @@ impl Store {
         let dest = self.root.join("trash").join(format!("{id}-{}", now_ms()));
         fs::create_dir_all(self.root.join("trash")).map_err(e)?;
         fs::rename(self.tree_dir(id), dest).map_err(e)
+    }
+
+    pub fn list_trash(&self) -> Res<Vec<TrashInfo>> {
+        let dir = self.root.join("trash");
+        let mut out = vec![];
+        if !dir.exists() {
+            return Ok(out);
+        }
+        for entry in fs::read_dir(&dir).map_err(e)? {
+            let entry = entry.map_err(e)?;
+            let key = entry.file_name().to_string_lossy().to_string();
+            let Some((id, ts)) = key.rsplit_once('-') else { continue };
+            let Ok(deleted) = ts.parse::<i64>() else { continue };
+            let db = entry.path().join("tree.db");
+            if !db.exists() {
+                continue;
+            }
+            let (name, people) = match Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+                Ok(c) => (read_info(&c).0, people_count(&c)),
+                Err(_) => ("Family tree".into(), 0),
+            };
+            out.push(TrashInfo { id: id.into(), name, people, deleted, key: key.clone() });
+        }
+        out.sort_by(|a, b| b.deleted.cmp(&a.deleted));
+        Ok(out)
+    }
+
+    /// Brings a deleted tree back, with its versions. Returns its id.
+    pub fn untrash_tree(&self, key: &str) -> Res<String> {
+        Self::check_id(key)?;
+        let src = self.root.join("trash").join(key);
+        if !src.join("tree.db").exists() {
+            return Err("That tree is no longer in the trash.".into());
+        }
+        let id = key.rsplit_once('-').map(|x| x.0.to_string()).unwrap_or_default();
+        Self::check_id(&id)?;
+        let id = if self.tree_dir(&id).exists() { new_id() } else { id };
+        fs::rename(&src, self.tree_dir(&id)).map_err(e)?;
+        Ok(id)
     }
 
     /// Writes a family file. `share` strips private notes, personal terms and history.
@@ -518,7 +673,7 @@ impl Store {
         let stem = format!("{ts}__{kind}");
         vacuum_into(conn, &dir.join(format!("{stem}.db")))?;
         let all = self.list_versions(id)?;
-        for old in all.iter().skip(MAX_VERSIONS) {
+        for old in all.iter().filter(|v| v.kind == kind).skip(versions_kept(kind)) {
             let _ = fs::remove_file(dir.join(format!("{}.db", old.id)));
         }
         Ok(VersionInfo { id: stem, ts, kind: kind.into(), people: people_count(conn) })
@@ -530,7 +685,8 @@ impl Store {
             return Ok(());
         }
         let latest = self.list_versions(id)?.first().map(|v| v.ts).unwrap_or(0);
-        if now_ms() - latest > AUTO_VERSION_EVERY_MS && last_updated(conn) > latest {
+        // a damaged tree is never copied over the good versions
+        if now_ms() - latest > AUTO_VERSION_EVERY_MS && last_updated(conn) > latest && examine(&self.tree_db(id)).0.is_empty() {
             self.save_version(id, conn, "auto")?;
         }
         Ok(())
@@ -547,11 +703,24 @@ impl Store {
         }
         let tmp = self.tree_dir(id).join("restore.tmp");
         fs::copy(&src, &tmp).map_err(e)?;
-        {
-            let cur = open_db(&self.tree_db(id)).map_err(e)?;
-            self.save_version(id, &cur, "before-restore")?;
-        }
         let db = self.tree_db(id);
+        let kept = open_db(&db).map_err(e).and_then(|cur| self.save_version(id, &cur, "before-restore"));
+        if let Err(why) = kept {
+            // Too damaged to copy as a version: its files are set aside as they are. A tree that is
+            // fine but couldn't be copied (a full disk) is left alone.
+            if examine(&db).0.is_empty() {
+                let _ = fs::remove_file(&tmp);
+                return Err(why);
+            }
+            let aside = self.root.join("damaged").join(format!("{id}-{}", now_ms()));
+            fs::create_dir_all(&aside).map_err(e)?;
+            for suffix in ["", "-wal", "-shm"] {
+                let f = PathBuf::from(format!("{}{}", db.to_string_lossy(), suffix));
+                if f.exists() {
+                    fs::copy(&f, aside.join(format!("tree.db{suffix}"))).map_err(e)?;
+                }
+            }
+        }
         remove_db_files(&db);
         fs::rename(&tmp, &db).map_err(e)?;
         Ok(())
@@ -758,31 +927,85 @@ mod tests {
     }
 
     #[test]
-    fn keeps_three_versions_and_restores() {
+    fn keeps_versions_of_each_kind_and_restores() {
         let s = Store::new(tmp_root("versions")).unwrap();
         let a = s.create_tree("T").unwrap();
         {
             let c = open_db(&s.tree_db(&a)).unwrap();
             put(&c, "people", "p1", r#"{"id":"p1"}"#);
             let first = s.save_version(&a, &c, "manual").unwrap();
+            let merge = s.save_version(&a, &c, "before-merge").unwrap();
             for i in 2..=5 {
                 put(&c, "people", &format!("p{i}"), r#"{}"#);
-                s.save_version(&a, &c, "manual").unwrap();
+                s.save_version(&a, &c, "auto").unwrap();
             }
             let vs = s.list_versions(&a).unwrap();
-            assert_eq!(vs.len(), 3);
-            assert!(vs.iter().all(|v| v.id != first.id), "oldest versions are dropped");
+            assert_eq!(vs.iter().filter(|v| v.kind == "auto").count(), 3, "the oldest automatic ones are dropped");
+            assert!(vs.iter().any(|v| v.id == first.id), "one saved by hand is not pushed out");
+            assert!(vs.iter().any(|v| v.id == merge.id), "nor is the one before a merge");
             assert_eq!(vs[0].people, 5);
         }
-        let oldest = s.list_versions(&a).unwrap().last().unwrap().clone();
+        let oldest = s.list_versions(&a).unwrap().into_iter().filter(|v| v.kind == "auto").last().unwrap();
         assert_eq!(oldest.people, 3);
         s.restore_version(&a, &oldest.id).unwrap();
         let c = open_db(&s.tree_db(&a)).unwrap();
         assert_eq!(people_count(&c), 3);
         let vs = s.list_versions(&a).unwrap();
-        assert_eq!(vs.len(), 3);
         assert_eq!(vs[0].kind, "before-restore");
         assert_eq!(vs[0].people, 5, "the state before restoring is kept");
+    }
+
+    #[test]
+    fn a_deleted_tree_comes_back_with_its_versions() {
+        let s = Store::new(tmp_root("untrash")).unwrap();
+        let a = s.create_tree("Raman family").unwrap();
+        {
+            let c = open_db(&s.tree_db(&a)).unwrap();
+            put(&c, "people", "p1", r#"{"id":"p1"}"#);
+            s.save_version(&a, &c, "manual").unwrap();
+        }
+        s.trash_tree(&a).unwrap();
+        assert!(s.list_trees().unwrap().is_empty());
+        let t = s.list_trash().unwrap();
+        assert_eq!((t.len(), t[0].name.as_str(), t[0].people), (1, "Raman family", 1));
+        assert!(s.untrash_tree("../trees").is_err());
+        assert_eq!(s.untrash_tree(&t[0].key).unwrap(), a);
+        assert_eq!(s.info(&a).unwrap().people, 1);
+        assert_eq!(s.list_versions(&a).unwrap().len(), 1);
+        assert!(s.list_trash().unwrap().is_empty());
+        assert!(s.untrash_tree(&t[0].key).is_err());
+    }
+
+    #[test]
+    fn damage_is_noticed_and_the_last_good_version_offered() {
+        let s = Store::new(tmp_root("damage")).unwrap();
+        let a = s.create_tree("T").unwrap();
+        let good = {
+            let c = open_db(&s.tree_db(&a)).unwrap();
+            put(&c, "people", "p1", r#"{"id":"p1"}"#);
+            put(&c, "photos", "p1", "data:image/jpeg;base64,xyz");
+            assert_eq!(s.check(&a).unwrap().problem, "");
+            let good = s.save_version(&a, &c, "manual").unwrap();
+            // one entry is cut short
+            put(&c, "people", "p2", r#"{"id":"p2","giv"#);
+            s.save_version(&a, &c, "manual").unwrap(); // and this version has it too
+            good
+        };
+        let h = s.check(&a).unwrap();
+        assert_eq!(h.unreadable, 1);
+        assert!(!h.problem.is_empty());
+        assert_eq!(h.good.unwrap().id, good.id);
+        // the whole file is ruined: still listed, and the good version still restores
+        remove_db_files(&s.tree_db(&a));
+        fs::write(s.tree_db(&a), vec![7u8; 9000]).unwrap();
+        let l = s.list_trees().unwrap();
+        assert_eq!((l.len(), l[0].damaged, l[0].name.as_str()), (1, true, "T"));
+        let h = s.check(&a).unwrap();
+        assert_eq!(h.good.unwrap().id, good.id);
+        s.restore_version(&a, &good.id).unwrap();
+        assert_eq!(s.check(&a).unwrap().problem, "");
+        assert_eq!(s.info(&a).unwrap().people, 1);
+        assert_eq!(fs::read_dir(s.root.join("damaged")).unwrap().count(), 1, "the damaged file is set aside, not destroyed");
     }
 
     #[test]

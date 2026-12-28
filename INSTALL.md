@@ -40,6 +40,8 @@ their children), Vamsam asks what to do:
 
 - **Review their changes** (recommended): you see each new person, each changed detail (yours and
   theirs side by side) and anything they removed. Tick what to keep, then press **Merge**.
+  People are matched by a hidden key each person has, never by name, so a change to one
+  Subbaraman never touches another.
   Nothing changes until you do, a copy of your tree is saved first (⋯ → **Versions**), and
   **Ctrl+Z** (⌘Z on Mac) undoes the whole merge.
 - **Open as a separate tree**: keeps their copy apart from yours.
@@ -87,11 +89,21 @@ iPhone photos in HEIC format may need sharing as JPEG first (Photos → Share �
 
 ## Where your tree is kept
 
-Everything stays on your computer and saves as you go. Vamsam also keeps the 3 most recent full
-copies of each tree (**⋯ → Saved versions…**). To keep copies somewhere else, turn on
+Everything stays on your computer and saves as you go. Vamsam also keeps full
+copies of each tree (**⋯ → Saved versions…**): the last 10 you save yourself, the last 5 from before
+a merge and before a restore, and the last 3 automatic ones. To keep copies somewhere else, turn on
 **⋯ → Automatic backups…** and pick a Google Drive, OneDrive or Dropbox folder, or a USB drive:
 each tree you open is backed up there once a day, and the last 10 are kept. To restore one, open it
 with **⋯ → Open a family file…**. **⋯ → Save a backup file…** makes a single copy by hand.
+
+If a tree's file is ever damaged, Vamsam says so when you open it and offers the last undamaged
+copy. A tree deleted by mistake is under **⋯ → Your family trees… → Deleted trees**.
+
+## Printing the tree
+
+**⋯ → Print or save as PDF…** puts everyone, what the tree is showing now, or one person's
+descendants on a single page, from A4 to A0. It says whether the names will be big enough to read.
+For a large poster, choose **Save as PDF** in the print window and take the file to a print shop.
 
 ## Removing Vamsam
 

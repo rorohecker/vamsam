@@ -28,7 +28,9 @@ That is expected. [INSTALL.md](INSTALL.md) shows how to get past it. Vamsam upda
 | See how two people are related | Top bar: **How is [someone] related to [you]?** Click **you** to compare with someone else. |
 | Show one side | **Dad's side / Mum's side** over the tree. Click someone else to see that side of *their* family, with their partner, brothers, sisters and children (no nephews, nieces or in-laws). Click empty space or press Esc for everyone. |
 | Tidy a big tree | Pick someone, then **Fold away their branch for now**. It's temporary and deletes nobody: click the **+N** under them to show it again. |
-| Fill in missing family | Click a pale lotus: above someone to add their parents, under a couple to add a child. |
+| Fill in missing family | Click a pale lotus: above someone to add their parents, under a couple to add a child. (People who married in don't get one: use **Parent** in their details.) |
+| Mark something you're not sure of | In someone's details, tick **Needs checking** and say what. A **?** shows by them for the whole family; **⋯ → Needs checking…** lists everyone marked. |
+| Print the tree | **⋯ → Print or save as PDF…**, on paper from A4 to A0. |
 | Give the tree your own name | Click its name at the top, then **Rename**. Only you see it: files you share keep the original name, and opening or merging a file never changes yours. |
 | Leave a note for everyone | In someone's details, open **Notes** and write in **General notes**. It goes along when you share or merge. **My private notes** never leave your computer. |
 | Hide someone's ancestors | Pick them, then tick **Don't show their ancestors**. A pink lotus stands there instead; click it, or untick the box, to bring them back. Only your computer changes, not the family tree. |
@@ -40,6 +42,7 @@ That is expected. [INSTALL.md](INSTALL.md) shows how to get past it. Vamsam upda
 | Bring in their changes | Open the file they sent back, then **Review their changes**. Tick what to keep. |
 | Keep it safe | **⋯ → Automatic backups…** and pick a Google Drive, OneDrive or USB folder. |
 | Undo anything | **Ctrl+Z** (⌘Z on Mac). **⋯ → Saved versions…** goes further back. |
+| Bring back a deleted tree | **⋯ → Your family trees…**, then **Deleted trees**. |
 | Bigger text | **⋯ → Text size A+**, and **⋯ → Easier to see**. |
 
 More detail: [INSTALL.md](INSTALL.md). The app also has a guide: **⋯ → How to use Vamsam**.

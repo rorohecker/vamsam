@@ -41,6 +41,24 @@ export function filterRows(rows, keep) {
 
 const inv = (cmd, args, options) => T.core.invoke(cmd, args, options);
 
+/** The backend's [id, text] rows as objects. A damaged entry is left out and counted (`damaged`). */
+export function parseRows(raw) {
+  const out = Object.fromEntries(ROW_TABLES.map((t) => [t, {}]));
+  let damaged = 0;
+  for (const t of ROW_TABLES)
+    for (const [id, data] of raw[t] || []) {
+      try {
+        const v = t === 'photos' ? data : JSON.parse(data);
+        if (!v || (t !== 'photos' && typeof v !== 'object')) throw new Error('not an entry');
+        out[t][id] = v;
+      } catch {
+        damaged++;
+      }
+    }
+  Object.defineProperty(out, 'damaged', { value: damaged, enumerable: false });
+  return out;
+}
+
 const desktop = {
   listTrees: () => inv('list_trees'),
   createTree: (name) => inv('create_tree', { name }),
@@ -48,12 +66,16 @@ const desktop = {
   duplicateTree: (id, name) => inv('duplicate_tree', { id, name }),
   renameTree: (id, name) => inv('rename_tree', { id, name }),
   trashTree: (id) => inv('trash_tree', { id }),
+  /** Deleted trees that can be brought back: { key, id, name, people, deleted }. */
+  listTrash: () => inv('list_trash'),
+  untrashTree: (key) => inv('untrash_tree', { key }),
+  /** { problem: '' when fine, unreadable, good: newest undamaged version or null } */
+  checkTree: (id) => inv('check_tree', { id }),
+  recoverTree: (id, version) => inv('recover_tree', { id, version }),
+  /** The system's print window, which can also save a PDF. */
+  print: () => inv('print_page'),
   async loadAll() {
-    const raw = await inv('load_all');
-    const out = Object.fromEntries(ROW_TABLES.map((t) => [t, {}]));
-    for (const t of ROW_TABLES)
-      for (const [id, data] of raw[t] || []) out[t][id] = t === 'photos' ? data : JSON.parse(data);
-    return out;
+    return parseRows(await inv('load_all'));
   },
   saveChanges: (changes) => (changes.length ? inv('save_changes', { changes }) : Promise.resolve()),
   /** `only`: ids of the people to include (one side of the family). Family files are locked. */
@@ -75,17 +97,7 @@ const desktop = {
   /* side copies */
   branchTree: (name, ids, branch, password = null) => inv('branch_tree', { name, ids: [...ids], branch, password }),
   async readTree(id) {
-    const raw = await inv('read_tree', { id });
-    const out = Object.fromEntries(ROW_TABLES.map((t) => [t, {}]));
-    for (const t of ROW_TABLES)
-      for (const [rid, data] of raw[t] || []) {
-        try {
-          out[t][rid] = t === 'photos' ? data : JSON.parse(data);
-        } catch {
-          /* skip a damaged row */
-        }
-      }
-    return out;
+    return parseRows(await inv('read_tree', { id }));
   },
   treePath: (id) => inv('tree_path', { id }),
   /** Photos & recordings: bytes go straight to the tree file, not through JSON. */
@@ -95,17 +107,7 @@ const desktop = {
   copyMedia: (path, ids) => inv('copy_media', { path, ids }),
   /** Every row of a family file, parsed, without importing it. */
   async readFile(path) {
-    const raw = await inv('read_family_file', { path });
-    const out = Object.fromEntries(ROW_TABLES.map((t) => [t, {}]));
-    for (const t of ROW_TABLES)
-      for (const [id, data] of raw[t] || []) {
-        try {
-          out[t][id] = t === 'photos' ? data : JSON.parse(data);
-        } catch {
-          /* a damaged row: leave it out rather than refuse the whole file */
-        }
-      }
-    return out;
+    return parseRows(await inv('read_family_file', { path }));
   },
   async pickFile() {
     const path = await T.dialog.open({ multiple: false, directory: false, filters: FILTERS });
@@ -148,6 +150,13 @@ const readAll = () => {
   }
 };
 const writeAll = (w) => localStorage.setItem(KEY, JSON.stringify(w));
+/** Room for each kind of version, as in the backend (store.rs versions_kept). */
+const KEPT = { auto: 3, manual: 10 };
+const trimVersions = (vs) => {
+  const n = {};
+  return vs.filter((v) => (n[v.kind] = (n[v.kind] || 0) + 1) <= (KEPT[v.kind] || 5));
+};
+const badRows = (rows) => ROW_TABLES.filter((t) => t !== 'photos').reduce((n, t) => n + Object.values(rows[t] || {}).filter((v) => !v || typeof v !== 'object').length, 0);
 const emptyRows = () => Object.fromEntries(ROW_TABLES.map((t) => [t, {}]));
 let webCur = null;
 
@@ -206,7 +215,7 @@ const web = {
     const latest = t.versions[0]?.ts || 0;
     if (Object.keys(t.rows.people).length && now() - latest > 3600e3 && t.updated > latest) {
       t.versions.unshift({ id: `${now()}__auto`, ts: now(), kind: 'auto', rows: structuredClone(t.rows) });
-      t.versions = t.versions.slice(0, 3);
+      t.versions = trimVersions(t.versions);
       writeAll(w);
     }
     return info(id, t);
@@ -225,12 +234,42 @@ const web = {
   },
   async trashTree(id) {
     const w = readAll();
+    (w.trash ||= {})[`${id}-${now()}`] = w.trees[id];
     delete w.trees[id];
     if (webCur === id) webCur = null;
     writeAll(w);
   },
+  async listTrash() {
+    return Object.entries(readAll().trash || {})
+      .map(([key, t]) => ({ key, id: key.split('-')[0], name: t.name, people: Object.keys(t.rows.people).length, deleted: +key.split('-')[1] }))
+      .sort((a, b) => b.deleted - a.deleted);
+  },
+  async untrashTree(key) {
+    const w = readAll();
+    if (!w.trash?.[key]) throw new Error('That tree is no longer in the trash.');
+    const id = key.split('-')[0];
+    w.trees[id] = w.trash[key];
+    delete w.trash[key];
+    writeAll(w);
+    return id;
+  },
+  async checkTree(id) {
+    const t = readAll().trees[id];
+    const unreadable = t ? badRows(t.rows) : 0;
+    const good = unreadable ? t.versions.find((v) => !badRows(v.rows) && Object.keys(v.rows.people).length) : null;
+    return { problem: unreadable ? 'some entries can’t be read' : '', unreadable, good: good ? { id: good.id, ts: good.ts, kind: good.kind, people: Object.keys(good.rows.people).length } : null };
+  },
+  async recoverTree(id, version) {
+    webCur = id;
+    await web.restoreVersion(version);
+  },
+  async print() {
+    window.print();
+  },
   async loadAll() {
-    return structuredClone(readAll().trees[webCur].rows);
+    const rows = structuredClone(readAll().trees[webCur].rows);
+    for (const t of ROW_TABLES) for (const [id, v] of Object.entries(rows[t] || {})) if (!v || (t !== 'photos' && typeof v !== 'object')) delete rows[t][id];
+    return rows;
   },
   async saveChanges(changes) {
     if (!changes.length) return;
@@ -385,7 +424,7 @@ const web = {
     const t = w.trees[webCur];
     kind = kind === 'before-merge' ? kind : 'manual';
     const v = { id: `${now()}__${kind}`, ts: now(), kind, rows: structuredClone(t.rows) };
-    t.versions = [v, ...t.versions].slice(0, 3);
+    t.versions = trimVersions([v, ...t.versions]);
     writeAll(w);
     return { id: v.id, ts: v.ts, kind: v.kind, people: Object.keys(v.rows.people).length };
   },
@@ -396,7 +435,7 @@ const web = {
     if (!v) throw new Error('That version no longer exists.');
     const before = { id: `${now()}__before-restore`, ts: now(), kind: 'before-restore', rows: structuredClone(t.rows) };
     t.rows = structuredClone(v.rows);
-    t.versions = [before, ...t.versions].slice(0, 3);
+    t.versions = trimVersions([before, ...t.versions]);
     t.updated = now();
     writeAll(w);
   },

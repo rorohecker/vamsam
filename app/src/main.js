@@ -4,7 +4,7 @@ import {
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
   loneParentFixes, applyParentFixes, familySide, sideView, lookup, fatherMother, withRows, ancestorsHiddenBy,
 } from './model.js';
-import { planMerge, applyMerge, sameCandidates, show as showValue } from './merge.js';
+import { planMerge, applyMerge, joinChoices, tellApart, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
 import { computeLayout } from './layout.js';
 import { drawTree, makeViewport, esc, REL, resetNameWidths, INK, SEAL } from './tree.js';
@@ -20,6 +20,7 @@ import { NAKSHATRAS, TAMIL_MONTHS, amavasaiDays, deathTithi, nextTithiDay, tithi
 import { openTamilKeyboard, closeTamilKeyboard, tamilKeyboardTarget } from './tamilkb.js';
 import { formatBytes, totalMediaBytes, mediaUrl } from './media.js';
 import { openTutorial } from './tutorial.js';
+import { openPoster } from './poster.js';
 
 const $ = (s) => document.querySelector(s);
 // from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on one person's family.
@@ -959,7 +960,41 @@ function fitSoon() {
 
 /* ---------------- opening trees ---------------- */
 
+/**
+ * Looks for damage before a tree is opened (a disk fault, or a sync program that cut the file
+ * short). Resolves true when it can be opened: it's fine, was put back from a good version, or
+ * they chose to open what can be read.
+ */
+async function soundTree(id) {
+  const h = await api.checkTree(id);
+  if (!h.problem) return true;
+  const info = (await api.listTrees()).find((t) => t.id === id);
+  const { closed } = htmlDialog(`
+    <h2>This tree is damaged</h2>
+    <p class="side-warn" role="alert"><b>${esc(nameOf(info || { id, name: 'Family tree' }))}</b> ${h.unreadable ? `${plural(h.unreadable, 'entry', 'entries')} can’t be read.` : 'The file can’t be read properly.'}</p>
+    <p class="hint">${
+      h.good
+        ? `The last undamaged copy is from ${esc(when(h.good.ts))}, with ${plural(h.good.people, 'person', 'people')}. Changes made after that would need to be added again. The damaged tree is kept too.`
+        : 'There is no undamaged copy among its saved versions. If you have a backup file, open that instead.'
+    }</p>
+    <div class="actions"><button class="btn" value="cancel">Cancel</button>
+      ${info?.damaged ? '' : `<button class="btn${h.good ? '' : ' primary'}" value="open">Open what can be read</button>`}
+      ${h.good ? '<button class="btn primary" value="good">Use the undamaged copy</button>' : ''}</div>`);
+  const choice = await closed;
+  if (choice === 'good') {
+    if (tree.id === id) closeTree();
+    await api.recoverTree(id, h.good.id);
+    toast('Put back the undamaged copy');
+    return true;
+  }
+  return choice === 'open';
+}
+
 async function show(id, { ask = true } = {}) {
+  if (!(await soundTree(id))) {
+    if (!tree.id) renderAll();
+    return;
+  }
   await openTree(id);
   ui.selected = selfId();
   ui.view = 'everyone';
@@ -1058,6 +1093,7 @@ async function importFile(path) {
   const id = await api.importPath(path);
   if (match) setOwnName(id, `${nameOf(match)} (from file, ${new Date().toLocaleDateString()})`); // to tell the two apart here
   await show(id);
+  if (tree.id !== id) return;
   if (!tree.newer) toast(`Opened “${nameOf(tree)}” · ${plural(Object.keys(S.people).length, 'person', 'people')}`);
 }
 
@@ -1149,7 +1185,7 @@ const GROUPS = [
 ];
 
 async function reviewMerge(rows, source, opts = {}) {
-  await flush();
+  if (!(await flush())) throw new Error('Your own changes couldn’t be saved yet, so nothing was merged.');
   const plan = planMerge(rows);
   if (!plan.items.length) {
     toast(`Nothing new: your tree already has everything in ${fileFrom(rows).by === 'This' ? 'this file' : `${fileFrom(rows).by} file`}.`);
@@ -1185,7 +1221,7 @@ async function reviewMerge(rows, source, opts = {}) {
     const tag = byPerson ? `<em class="m-kind">${esc(kindTag(it))}</em>` : '';
     if (it.kind === 'change')
       return `<li class="m-item m-change">
-        <div class="m-head">${tag}<b>${esc(it.title)}</b></div>
+        <div class="m-head">${tag}<b>${esc(it.title)}</b>${byPerson || !it.whoIs ? '' : `<small class="m-is">${esc(it.whoIs)}</small>`}</div>
         <table class="m-fields">
           <thead><tr><th></th><th>Yours</th><th>${esc(opts.theirs || (f.by === 'This' ? 'In the file' : `${f.by.replace(/’s$/, '')}’s`))}</th></tr></thead>
           <tbody>${it.fields
@@ -1212,21 +1248,21 @@ async function reviewMerge(rows, source, opts = {}) {
     return `<li class="m-item"><label class="m-row"><input type="checkbox" data-on="${i}"${it.on ? ' checked' : ''}>
       ${newPerson ? thumb(it.photo, '') : ''}
       <span class="m-text">${tag}<b>${esc(it.title)}</b>${it.years ? `<span>${esc(it.years)}</span>` : ''}<span>${esc(it.detail || '')}</span>
-      ${it.same && P(it.same) ? `<span class="m-joins">Joins ${esc(fullName(P(it.same)))} in your tree: not added twice</span>` : ''}</span></label>
+      ${it.same && P(it.same) ? `<span class="m-joins">Joins ${esc(fullName(P(it.same)))}${tellApart(it.same) ? ` (${esc(tellApart(it.same))})` : ''} in your tree: not added twice</span>` : ''}</span></label>
       ${newPerson ? sameHtml(it, i) : ''}</li>`;
   };
 
   /**
    * "Already in your tree?": for two families who married into each other more than once, each
-   * with their own copy of the same people. Likely matches come first, marked with a star.
+   * with their own copy of the same people. Always their choice: nobody is suggested by name,
+   * and each choice says who they are, because relatives often share a name.
    */
   const sameHtml = (it, i) => {
-    const list = (it.cands ||= sameCandidates(it.id, plan.theirs));
-    const hint = list.find((c) => c.likely);
-    return `<details class="m-same"${it.same || hint ? ' open' : ''}><summary>${hint && !it.same ? `Already in your tree? Maybe ${esc(fullName(P(hint.id)))}` : 'Already in your tree?'}</summary>
+    const list = (plan.choices ||= joinChoices(plan.theirs));
+    return `<details class="m-same"${it.same ? ' open' : ''}><summary>Already in your tree?</summary>
       <label>Same person as <select data-same="${i}">
         <option value="">No, someone new</option>
-        ${list.map((c) => `<option value="${esc(c.id)}"${c.id === it.same ? ' selected' : ''}>${c.likely ? '★ ' : ''}${esc(fullName(P(c.id)))}${yearsLabel(P(c.id)) ? ` · ${esc(yearsLabel(P(c.id)))}` : ''}</option>`).join('')}
+        ${list.map((c) => `<option value="${esc(c.id)}"${c.id === it.same ? ' selected' : ''}>${esc(c.name)}${c.is ? ` · ${esc(c.is)}` : ''}</option>`).join('')}
       </select></label>
       <p class="fine">Their marriages, parents and children join that person instead of a second copy of them.</p></details>`;
   };
@@ -1236,13 +1272,13 @@ async function reviewMerge(rows, source, opts = {}) {
     const byWho = new Map();
     plan.items.forEach((it, i) => {
       const k = it.who || '';
-      if (!byWho.has(k)) byWho.set(k, { key: k, name: it.who ? it.whoName : 'Others', list: [] });
+      if (!byWho.has(k)) byWho.set(k, { key: k, name: it.who ? it.whoName : 'Others', is: it.whoIs, list: [] });
       byWho.get(k).list.push([it, i]);
     });
     return [...byWho.values()].sort((a, b) => (!a.key) - (!b.key) || a.name.localeCompare(b.name));
   };
   const personHtml = (g) => `<section class="m-group m-person">
-      <h3><label class="m-who"><input type="checkbox" data-who="${esc(g.key)}"><span class="m-who-name">${esc(g.name)}</span></label><span>${g.list.length}</span></h3>
+      <h3><label class="m-who"><input type="checkbox" data-who="${esc(g.key)}"><span class="m-who-name">${esc(g.name)}${g.is ? `<small class="m-is">${esc(g.is)}</small>` : ''}</span></label><span>${g.list.length}</span></h3>
       <ul>${g.list.map(([it, i]) => itemHtml(it, i, true)).join('')}</ul></section>`;
   /** Ticks each person fully, partly (some of their changes) or not at all. */
   const syncPeople = () => {
@@ -1274,6 +1310,7 @@ async function reviewMerge(rows, source, opts = {}) {
         <h2 id="merge-title">${esc(opts.title || `Review ${f.by === 'This' ? 'this file' : `${f.by} file`}`)}</h2>
         <p class="hint">${esc(src.name)}${esc(f.at)} · ${esc(summary.join(' · '))}. Nothing changes until you press Merge.</p>
         ${src.newer ? `<p class="m-note">Made with a newer Vamsam${src.app ? ` (${esc(src.app)})` : ''}. Details this version doesn’t know are still kept.</p>` : ''}
+        ${rows.damaged ? `<p class="m-note">${plural(rows.damaged, 'entry', 'entries')} in this file can’t be read and ${rows.damaged === 1 ? 'is' : 'are'} left out. Ask for the file again if someone is missing.</p>` : ''}
         ${src.old ? '<p class="m-note">Made with an older Vamsam, so it can’t say which side changed a detail last. Check the suggestions below.</p>' : ''}
         <div class="m-bulk">
           <div class="m-view" role="group" aria-label="Show changes">
@@ -1393,7 +1430,7 @@ async function reviewMerge(rows, source, opts = {}) {
   )
     return;
   await safely(async () => {
-    await flush();
+    if (!(await flush())) throw new Error('Your own changes couldn’t be saved yet, so nothing was merged.');
     await api.saveVersion('before-merge'); // a whole-tree copy to go back to
     const done = mutate(() => applyMerge(plan));
     if (done.mediaIds?.length) await api.copyMedia(source, done.mediaIds); // the photos/recordings themselves
@@ -1420,8 +1457,10 @@ function followsText(t, trees) {
 
 async function openTrees() {
   const d = $('#trees-dialog');
+  let trashOpen = false;
   const draw = async () => {
     const trees = await api.listTrees();
+    const trash = await api.listTrash();
     d.innerHTML = `
       <h2 id="trees-title">Your family trees</h2>
       <p class="hint">Each tree is saved separately on this computer.</p>
@@ -1432,7 +1471,7 @@ async function openTrees() {
               (t) => `<li class="${t.id === tree.id ? 'is-current' : ''}" data-id="${esc(t.id)}">
             <button class="tree-open" data-t="open">
               <b>${esc(nameOf(t))}${t.kid ? ' <span title="Family files are locked with a password">🔒</span>' : ''}${t.branch?.side ? `<span class="branch-tag">${sideWord(t.branch.side)}</span>` : ''}</b>
-              <span>${plural(t.people, 'person', 'people')} · changed ${ago(t.updated)}${followsText(t, trees)}${nameOf(t) !== t.name ? ` · shared as “${esc(t.name)}”` : ''}${t.id === tree.id ? ' · <em>open now</em>' : ''}</span>
+              <span>${plural(t.people, 'person', 'people')} · changed ${ago(t.updated)}${followsText(t, trees)}${nameOf(t) !== t.name ? ` · shared as “${esc(t.name)}”` : ''}${t.id === tree.id ? ' · <em>open now</em>' : ''}${t.damaged ? ' · <em>damaged: open it to repair</em>' : ''}</span>
             </button>
             <div class="tree-acts">
               <button class="text-btn" data-t="rename">Rename</button>
@@ -1444,6 +1483,17 @@ async function openTrees() {
             .join('') || '<li class="muted">No trees yet.</li>'
         }
       </ul>
+      ${
+        trash.length
+          ? `<details class="trash"${trashOpen ? ' open' : ''}><summary>Deleted trees (${trash.length})</summary>
+        <ul class="tree-list">${trash
+          .map(
+            (t) => `<li data-key="${esc(t.key)}"><div class="tree-open"><b>${esc(nameOf(t))}</b><span>${plural(t.people, 'person', 'people')} · deleted ${ago(t.deleted)}</span></div>
+            <div class="tree-acts"><button class="text-btn" data-t="untrash">Bring back</button></div></li>`,
+          )
+          .join('')}</ul></details>`
+          : ''
+      }
       <div class="actions spread">
         <div class="left">
           <button class="btn" data-t="new">New tree</button>
@@ -1462,6 +1512,15 @@ async function openTrees() {
     const id = btn.closest('li')?.dataset.id;
     const info = id && (await api.listTrees()).find((t) => t.id === id);
     if (act === 'close') d.close();
+    if (act === 'untrash') {
+      await safely(async () => {
+        const back = await api.untrashTree(btn.closest('li').dataset.key);
+        const t = (await api.listTrees()).find((x) => x.id === back);
+        trashOpen = true;
+        await draw();
+        toast(`“${nameOf(t)}” is back`);
+      });
+    }
     if (act === 'open') {
       d.close();
       if (id !== tree.id) await safely(() => show(id));
@@ -1512,7 +1571,7 @@ async function openTrees() {
     }
     if (act === 'del') {
       const ok = await confirmBox(
-        `Delete “${nameOf(info)}” (${plural(info.people, 'person', 'people')})? It’s moved to Vamsam’s trash folder, not destroyed, but it won’t appear here any more.`,
+        `Delete “${nameOf(info)}” (${plural(info.people, 'person', 'people')})? You can bring it back from “Deleted trees” in this list.`,
         'Delete tree',
       );
       if (!ok) return;
@@ -1520,9 +1579,7 @@ async function openTrees() {
         const current = id === tree.id;
         if (current) closeTree(); // first, so no save can land in the deleted tree
         await api.trashTree(id);
-        setOwnName(id, '');
-        delete L.selfByTree[id];
-        setSetting('selfByTree', L.selfByTree);
+        // its name here and who you are in it stay on file, in case it's brought back
         if (current) {
           const rest = await api.listTrees();
           if (rest.length) await show(rest[0].id);
@@ -1608,7 +1665,7 @@ async function openVersions() {
     const vs = await api.listVersions();
     d.innerHTML = `
       <h2 id="versions-title">Saved versions</h2>
-      <p class="hint">Vamsam keeps the 3 most recent full copies of this tree, separate from undo. One is made automatically when you open the tree (at most once an hour). Restoring keeps your current tree as a version, so you can switch back.</p>
+      <p class="hint">Full copies of this tree, separate from undo. Vamsam keeps the last 10 you save yourself, the last 5 from before a merge and before a restore, and the last 3 automatic ones, made when you open the tree (at most once an hour). Restoring keeps your current tree as a version, so you can switch back.</p>
       <ul class="version-list">
         ${
           vs
@@ -1633,7 +1690,7 @@ async function openVersions() {
     if (act === 'close') d.close();
     if (act === 'save')
       await safely(async () => {
-        await flush();
+        if (!(await flush())) throw new Error('Your last changes couldn’t be saved yet.');
         await api.saveVersion();
         await draw();
         toast('Version saved');
@@ -1642,7 +1699,7 @@ async function openVersions() {
       const ok = await confirmBox('Replace the tree with this version? Your current tree is kept as a version first.', 'Restore', false);
       if (!ok) return;
       await safely(async () => {
-        await flush();
+        if (!(await flush())) throw new Error('Your last changes couldn’t be saved yet.');
         await api.restoreVersion(vid);
         d.close();
         await show(tree.id, { ask: false });
@@ -1864,19 +1921,22 @@ async function checkForUpdate() {
   return pendingUpdate;
 }
 
-async function installUpdate(statusEl) {
+async function installUpdate(statusEl, quiet = false) {
   const u = pendingUpdate;
   if (!u) return;
-  await flush();
   let total = 0;
   let got = 0;
-  await u.downloadAndInstall((ev) => {
+  await u.download((ev) => {
     if (ev.event === 'Started') total = ev.data.contentLength || 0;
     if (ev.event === 'Progress') got += ev.data.chunkLength;
     if (statusEl)
       statusEl.textContent =
         ev.event === 'Finished' ? 'Installing… Vamsam will restart.' : total ? `Downloading… ${Math.round((got / total) * 100)}%` : 'Downloading…';
   });
+  // Installing closes Vamsam, so it only goes ahead once everything typed until now is saved
+  // (also during the download), and never under an open dialog when it started by itself.
+  if (quiet) while (document.querySelector('dialog[open]')) await new Promise((r) => setTimeout(r, 1000));
+  if (!(await flush())) throw new Error('your last changes couldn’t be saved, so the update waits');
   // On a Mac, Tauri's own relaunch uses `open -n` while this copy is still running, and the
   // Dock then shows a second Vamsam. Our restart waits until this one has exited. Do not fall
   // through to process.relaunch on a Mac: a rejected invoke often just means the process is
@@ -1955,11 +2015,10 @@ function autoCheckSoon() {
       // never in the middle of something (a file being reviewed, a password being typed):
       // wait until no dialog is open
       while (document.querySelector('dialog[open]')) await new Promise((r) => setTimeout(r, 3000));
-      await flush();
       const note = $('#toast');
       toast(`Updating Vamsam to ${u.version}… It will restart by itself in a moment.`);
       clearTimeout(toastTimer); // stays up until the restart
-      await installUpdate(note);
+      await installUpdate(note, true);
     } catch (e) {
       console.warn('update failed', e); // offline is normal; say nothing
       if (pendingUpdate) toast(`Vamsam ${pendingUpdate.version} is available.`, false, { label: 'See update', run: openAbout });
@@ -2485,6 +2544,48 @@ function openUnnamed() {
       setTimeout(() => $('#panel [data-field="given"]')?.focus(), 450);
     }),
   );
+}
+
+/** Everyone marked "Needs checking" (anyone can tick it; it travels with the family file). */
+const toCheck = () => Object.values(S.people).filter((p) => p.needsCheck);
+function openToCheck() {
+  const list = toCheck().sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  if (!list.length) return toast('Nobody is marked as needing a check.');
+  const { d } = htmlDialog(
+    `<h2>Needs checking</h2>
+     <p class="hint">People someone wasn’t sure about. Pick one to see them; untick “Needs checking” in their details once it’s settled.</p>
+     <ul class="bday-list">${list
+       .map(
+         (p) => `<li><button type="button" data-goto="${esc(p.id)}"><span class="bday-who"><b>${esc(fullName(p))}</b>${p.checkNote ? `<span class="check-what">${esc(p.checkNote)}</span>` : ''}<small>${esc(howToFind(p.id))}</small></span></button></li>`,
+       )
+       .join('')}</ul>
+     <div class="actions"><button class="btn primary" value="ok">Done</button></div>`,
+    { cls: '' },
+  );
+  d.querySelectorAll('[data-goto]').forEach((b) =>
+    b.addEventListener('click', () => {
+      d.close();
+      openDetails(b.dataset.goto, true);
+    }),
+  );
+}
+
+/** What the poster can show, and how to draw it (poster.js does the rest). */
+function printTree() {
+  const sel = P(ui.selected) ? ui.selected : null;
+  const branch = sel ? new Set(descendantsOf([sel])) : new Set();
+  for (const x of [...branch]) for (const p of partnersOf(x)) branch.add(p.id);
+  openPoster({
+    dialog: htmlDialog,
+    toast,
+    title: nameOf(tree),
+    easy: !!L.easySee,
+    selfId: selfId(),
+    sides: ui.sides || new Map(),
+    shown: { pos: ui.pos, buds: ui.buds, folded: ui.foldCounts },
+    selected: sel,
+    branch,
+  });
 }
 
 /* ---------------- automatic backups ---------------- */
@@ -3078,6 +3179,9 @@ menuBtn.addEventListener('click', (e) => {
   const nn = Object.values(S.people).filter(unnamed).length;
   $('#menu-unnamed').hidden = !nn;
   $('#menu-unnamed').innerHTML = `People without a name…<small class="menu-sub">${plural(nn, 'person', 'people')} to fill in</small>`;
+  const nc = toCheck().length;
+  $('#menu-tocheck').hidden = !nc;
+  $('#menu-tocheck').innerHTML = `Needs checking…<small class="menu-sub">${plural(nc, 'person', 'people')}</small>`;
   $('#menu-backup small').textContent = L.backup?.dir ? `on · ${lastBackupText()}` : 'off · keep a copy safe';
   menu.hidden = !menu.hidden;
   menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
@@ -3111,6 +3215,8 @@ menu.addEventListener('click', async (e) => {
   if (act === 'easy') setEasySee(!L.easySee);
   if (act === 'unnamed') openUnnamed();
   if (act === 'backup') openBackups();
+  if (act === 'tocheck') openToCheck();
+  if (act === 'poster') printTree();
   if (act === 'fit') viewport.fit(ui.pos);
   if (act === 'me') centerOnMe();
   if (act === 'help') $('#help-dialog').showModal();
@@ -3137,7 +3243,7 @@ document.addEventListener('keydown', (e) => {
     stepTextSize(0);
   } else if (mod && k === 's') {
     e.preventDefault();
-    flush().then(() => toast('Everything is saved — Vamsam saves as you go'));
+    flush().then((ok) => (ok ? toast('Everything is saved — Vamsam saves as you go') : toast('Couldn’t save yet. Vamsam keeps trying.', true)));
   } else if (mod && k === 'o' && !dialogOpen) {
     e.preventDefault();
     openTrees();

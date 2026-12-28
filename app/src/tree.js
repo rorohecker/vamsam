@@ -1,7 +1,7 @@
 // Draws the family in sumi ink: brush circles for people, brushed lines for family ties,
 // a red seal on whoever is selected. Also handles pan and zoom.
 
-import { S, P, shortName, initial, linksOfUnion } from './model.js';
+import { S, P, shortName, initial, linksOfUnion, marriedIn } from './model.js';
 
 export const INK = { p: '#1E1B17', m: '#2B4A6F', c: '#6B4A2B', in: '#8C867B' };
 export const SEAL = '#B8321E';
@@ -180,7 +180,10 @@ export function drawTree(world, ctx) {
       // right over whoever it was chosen for, not between them and their brothers and sisters
       const over = bud && kids.find((l) => bud.by.includes(l.child));
       if (over) sx = pos.get(over.child).x;
-      if (!hidden || bud) marks.push({ bud, uid: u.id, sx, sy, lo: Math.min(...xs), hi: Math.max(...xs), child: kids[0].child, op: focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8 });
+      // brothers and sisters who all belong to an in-law's family: no lotus, just the bar that joins them
+      const inLaws = !bud && !hidden && kids.every((l) => marriedIn(l.child, sides, selfId));
+      if (inLaws) sy = pos.get(kids[0].child).y - R - 34;
+      else if (!hidden || bud) marks.push({ bud, uid: u.id, sx, sy, lo: Math.min(...xs), hi: Math.max(...xs), child: kids[0].child, op: focus && !kids.some((l) => l.child === selectedId) ? FADE : 0.8 });
     }
     // Each child hangs from one branch: down from the couple, along a bar over the siblings,
     // then down to the child. Brothers and sisters share the bar, so each family reads as a group.
@@ -356,8 +359,12 @@ export function drawTree(world, ctx) {
           `<text class="t-seal" x="${x + 30}" y="${y - 30}">${esc(initial(p))}</text></g>`,
       );
     }
-    // nobody above them yet: a lotus where their parents would be
-    if (!hasParents.has(id)) ties.push(lotusToAdd('parent', id, x, y - R - 6, op < 1 ? FADE : 0.85));
+    if (p.needsCheck)
+      labels.push(
+        `<g class="to-check" opacity="${op}"><circle cx="${x - 27}" cy="${y - 27}" r="10" fill="#F4EFE4" stroke="#B4791A" stroke-width="1.6"/><text class="t-check" x="${x - 27}" y="${y - 22}">?</text></g>`,
+      );
+    // nobody above them yet: a lotus where their parents would be (not over people who married in)
+    if (!hasParents.has(id) && !marriedIn(id, sides, selfId)) ties.push(lotusToAdd('parent', id, x, y - R - 6, op < 1 ? FADE : 0.85));
     const folded = ctx.folded?.get(id);
     if (folded)
       ties.push(

@@ -6,6 +6,12 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "5178", "--directory", "app/src"],
       "port": 5178
+    },
+    {
+      "name": "vamsam-tests",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5179", "--directory", "app"],
+      "port": 5179
     }
   ]
 }

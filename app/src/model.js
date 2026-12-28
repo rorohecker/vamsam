@@ -93,7 +93,7 @@ const ser = (t, v) => (t === 'photos' ? v : JSON.stringify(v));
 
 /** Opens a tree: saves the current one first, then loads everything and clears undo. */
 export async function openTree(id) {
-  await flush();
+  if (!(await flush())) throw new Error('the last changes to this tree couldn’t be saved yet, so it stays open. Is the disk full?');
   const info = await api.openTree(id);
   Object.assign(tree, info);
   const db = await api.loadAll();
@@ -159,11 +159,14 @@ function scheduleSave() {
   saveTimer = setTimeout(flush, 350);
 }
 
-/** Writes only the rows that differ from what is on disk. */
+/**
+ * Writes only the rows that differ from what is on disk. Resolves true once everything is saved,
+ * false if it couldn't be: nothing that replaces or closes the tree may go ahead then.
+ */
 export function flush() {
   clearTimeout(saveTimer);
   saving = saving.then(async () => {
-    if (!tree.id) return;
+    if (!tree.id) return true;
     const changes = [];
     const next = {};
     const ts = Date.now();
@@ -209,9 +212,13 @@ export function flush() {
       savedRemoved = rem;
       formatOk = true;
       setStatus('saved');
+      return true;
     } catch (e) {
       console.error(e);
       setStatus('error', e);
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flush, 5000); // try again by itself
+      return false;
     }
   });
   return saving;
@@ -495,6 +502,17 @@ export function auntsUnclesOf(id) {
   for (const p of parentsOf(id).filter((x) => x.type !== 'step'))
     for (const s of [...siblingsOf(p.id).keys(), ...coChildren(p.id)]) out.add(s);
   return out;
+}
+
+/**
+ * Someone who married into the family (or belongs to a husband's or wife's own family): not related
+ * to you by blood, but tied to people in the tree. Without a "you", whoever has no parents here
+ * while their husband or wife does. `sides` is what computeSides(selfId) gave.
+ */
+export function marriedIn(id, sides, selfId) {
+  if (id === selfId) return false;
+  if (selfId && S.people[selfId]) return (sides.get(id) || 'in') === 'in' && (unionsOf(id).length > 0 || parentLinks(id).length > 0);
+  return !parentLinks(id).length && partnersOf(id).some((p) => parentLinks(p.id).length > 0);
 }
 
 export function computeSides(selfId) {

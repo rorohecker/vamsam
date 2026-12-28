@@ -15,6 +15,34 @@ permissions:
   contents: write
 
 jobs:
+  # Updates install themselves on every relative's computer, so nothing is published unless these
+  # pass (see `publish`). They run beside the build, to keep releases quick.
+  test-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Relationships, merging, layout and saving
+        run: node app/tests/run.mjs
+
+  test-storage:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+      - name: Trees, versions, trash, damage, backups and locked files
+        run: cargo test
+        working-directory: app/src-tauri
+
   build:
     strategy:
       fail-fast: false
@@ -82,9 +110,9 @@ jobs:
           includeUpdaterJson: true
 
   # The public updater reads releases/latest. Publish only once Windows and Mac are both listed,
-  # so a Mac never sees a Windows-only update file.
+  # so a Mac never sees a Windows-only update file, and only if every test passed.
   publish:
-    needs: build
+    needs: [build, test-app, test-storage]
     runs-on: ubuntu-latest
     steps:
       - name: Publish the release

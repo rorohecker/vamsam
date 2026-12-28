@@ -354,6 +354,26 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
+## Done in 0.14.0 (getting ready for 1.0.0)
+- Lotuses to add parents only stand over the family itself, not over people who married in or their own
+  families (model.js marriedIn). Parents can still be added from their details.
+- Merging matches people by their permanent id only. The name-based "Maybe the same as…" suggestions are gone;
+  joining two people is always picked by hand, and the review says who each person is (birth, parents, partner).
+- Backups carry the tree's key in the file name, so trees with the same name can't overwrite each other.
+  Backups from before 0.14 keep their old names and are not tidied away.
+- Versions have room per kind (store.rs versions_kept): 10 by hand, 5 before a merge, 5 before a restore, 3 automatic.
+- flush() says whether saving worked and tries again by itself; updating, merging, restoring and switching
+  trees wait for it. An update is downloaded first, then everything is saved, then it installs.
+- A damaged tree is noticed on opening (store.rs examine) and the newest undamaged version offered. Damaged trees
+  still show in the list, automatic versions of them aren't made, and damaged files are set aside, not deleted.
+- Deleted trees can be brought back (Your family trees → Deleted trees).
+- Print or save as PDF (poster.js). "Needs checking" flag with a note, shared and merged.
+- Tests for relationships, merging, layout and saving (app/tests); releases are only published if all tests pass.
+
+Before 1.0.0 (needs people, not code): a full round trip with a relative's Mac; one or two older relatives using
+only the README; a Tamil speaker checking the terms, and thithis against a panchangam; the updater key kept in a
+second place; then a week or two of fixes only.
+
 ## Done in 0.13.0
 - Layout around you: on each side, from the middle out, parents, then aunts, uncles and cousins, then great-uncles'
   families and so on. A couple stands with the family of whoever is closer to you, and a partner's family never
@@ -391,8 +411,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - Dad's / Mum's side follows whoever is picked again, as before 0.8.5; adding people leaves it where it is.
 - A view animation cut short by a drag or a zoom no longer leaves the overview map in the wrong place.
 
-Ideas not started: chart photo kept with the people it lists (source for each person); "needs checking"
-flag for uncertain names, with a list; timeline of births and deaths by generation; printable poster of
-one branch; same-name helper (eight Subbaramans) showing "son of ..." in search and lists.
+Ideas not started: chart photo kept with the people it lists (source for each person);
+timeline of births and deaths by generation; same-name helper (eight Subbaramans) showing "son of ..." in search and lists.
 
 Next: Google Drive backup option, contacts import, photo albums per person, timeline/map views.
