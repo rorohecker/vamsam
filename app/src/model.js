@@ -613,6 +613,27 @@ export function familySide(id, which) {
   for (const x of [...out]) for (const p of partnersOf(x)) out.add(p.id);
   return { people: out, parent: par || null };
 }
+/**
+ * Who the Dad's / Mum's side filter draws: that parent's side with its husbands and wives, but of the
+ * person's own generation down only themself, their partner, brothers and sisters, and their children.
+ * No nephews or nieces, no brothers- or sisters-in-law, no grandchildren. (familySide, used for
+ * sharing one side, keeps them.)
+ */
+export function sideView(id, which) {
+  const { father, mother } = fatherMother(id);
+  const par = which === 'dad' ? father : mother;
+  const own = new Set([id, ...siblingsOf(id).keys(), ...coChildren(id)]);
+  const line = par ? ancestorsOf(par) : new Set();
+  const roots = [...line].flatMap((a) => [a, ...siblingsOf(a).keys(), ...coChildren(a)]);
+  const kids = (c) =>
+    own.has(c) ? [] : childrenOf(c).filter((x) => x.type !== 'step' && (own.has(x.id) || !parentsOf(x.id).some((p) => own.has(p.id)))).map((x) => x.id);
+  const out = walk(roots, kids);
+  for (const x of [...out]) if (!own.has(x)) for (const p of partnersOf(x)) out.add(p.id);
+  for (const x of own) out.add(x);
+  for (const p of partnersOf(id)) out.add(p.id);
+  for (const c of childrenOf(id)) out.add(c.id);
+  return { people: out, parent: par || null };
+}
 
 /**
  * Runs `fn` with another tree's rows standing in for the open tree's (for working out who is on

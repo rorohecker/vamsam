@@ -132,7 +132,7 @@ const PAGES = [
     body: `
       <ol>
         <li><b>Search anyone</b> (top left of the tree): type a name, a place or a word like “aunt”, then press Return${IS_MAC ? '' : ' (Enter)'}.</li>
-        <li><b>Dad’s side / Mum’s side</b> shows only that half of the family of whoever is picked. Pick someone else to see theirs.</li>
+        <li><b>Dad’s side / Mum’s side</b> shows only that half of the family of whoever is picked, with their partner, brothers, sisters and children. Pick someone else to see theirs.</li>
         <li><b>Ancestors</b> (at the top) shows only the people before them, <b>Descendants</b> only the people after them. <b>Everyone</b> shows the whole tree again.</li>
         <li><b>To see everyone again</b>, ${CLICK.split(' (')[0]} an empty part of the paper or press <b>Esc</b>.</li>
         <li>The box at the top, <b>How is … related to you?</b>, tells you what you call anyone, in English and Tamil.</li>

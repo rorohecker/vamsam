@@ -2,7 +2,7 @@ import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, auntsUnclesOf, ancestorsOf, descendantsOf,
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
-  loneParentFixes, applyParentFixes, familySide, fatherMother, withRows, ancestorsHiddenBy,
+  loneParentFixes, applyParentFixes, familySide, sideView, fatherMother, withRows, ancestorsHiddenBy,
 } from './model.js';
 import { planMerge, applyMerge, sameCandidates, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
@@ -143,7 +143,7 @@ function visibleSet() {
   }
   const b = sideBase();
   if (ui.side && b) {
-    const { people } = familySide(b, ui.side);
+    const { people } = sideView(b, ui.side);
     out = new Set([...out].filter((id) => people.has(id)));
   }
   hideAncestors(out);
@@ -2243,7 +2243,7 @@ async function openShare() {
     const r = d.querySelector(`input[name=part][value="${part}"]`);
     if (r) r.checked = true;
     const cnt = d.querySelector('.part-count');
-    if (cnt) cnt.textContent = x ? `${sideLabel(x.base, x.w)} · ${x.people.size} of ${plural(total, 'person', 'people')}` : `Everyone · ${plural(total, 'person', 'people')}`;
+    if (cnt) cnt.textContent = x ? `${sideLabel(x.base, x.w)} · ${x.people.size} of ${plural(total, 'person', 'people')}, with nephews, nieces and in-laws` : `Everyone · ${plural(total, 'person', 'people')}`;
     const pw = d.querySelector('.part-warn');
     if (pw) pw.innerHTML = x ? notYoursWarn(x.base) : '';
     const other = x && sides.length > 1 ? `<li>${esc(sideLabel(x.base, x.w === 'dad' ? 'mum' : 'dad'))}</li>` : x ? '<li>Everyone not on this side</li>' : '';
@@ -2288,7 +2288,7 @@ async function openBranch() {
   const lock = await api.treeLock().catch(() => ({ set: false }));
   const res = await formDialog(
     `<h2>Copy ${sideWord(x.w)}</h2>
-     <div class="who-box"><b>${esc(label)}</b><span>${plural(x.people.size, 'person', 'people')}, from “${esc(tree.name)}”</span></div>
+     <div class="who-box"><b>${esc(label)}</b><span>${plural(x.people.size, 'person', 'people')}, with nephews, nieces and in-laws, from “${esc(tree.name)}”</span></div>
      ${notYoursWarn(x.base)}
      <div class="fld"><label for="branch-name">Name of the new tree</label><input id="branch-name" name="name" value="${esc(`${tree.name} (${sideWord(x.w)})`)}"></div>
      <ul class="branch-notes">

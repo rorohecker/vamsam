@@ -354,6 +354,11 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
+## Done in 0.12.1
+- Dad's / Mum's side filter (sideView): of the picked person's own generation down, only themself, their partner,
+  brothers and sisters, and their children. No nephews, nieces, siblings' partners or grandchildren. Sharing or
+  copying one side (familySide) still takes everyone, and says so.
+
 ## Done in 0.12.0
 - "Connect to someone already in the tree" (connect.js): marriage, parent, child or sibling between two people
   who are both here, also from "They're already in the tree" in the add form. Links they had stay. Refuses
