@@ -362,8 +362,10 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
   without children (not divorced or separated). Click to add. The pink lotus still means hidden ancestors.
 - Clicking someone reopens the details panel if it was closed.
 - General notes (familyNotes) are shared and merged; private notes stay as they were.
-- Your own name for a tree (nameByTree in local settings). The name inside the tree is what files carry; renaming
-  changes it only if you tick the box.
+- Your own name for a tree (nameByTree in local settings). Rename only ever changes that; the name inside the tree
+  is what files carry, and nothing in the app changes it.
+- Search froze on big trees (over 40 s for 494 people): model.js `lookup` indexes who is linked to whom while
+  searching, drawing and showing details. Everything read inside it must be synchronous and change nothing.
 - More scenery: lotus pond, kolam, cranes, banyan with a swing, village, mist.
 - Fixed: an adopted relative was listed twice in "Also…".
 

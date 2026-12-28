@@ -2,7 +2,7 @@ import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, auntsUnclesOf, ancestorsOf, descendantsOf,
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
-  loneParentFixes, applyParentFixes, familySide, sideView, fatherMother, withRows, ancestorsHiddenBy,
+  loneParentFixes, applyParentFixes, familySide, sideView, lookup, fatherMother, withRows, ancestorsHiddenBy,
 } from './model.js';
 import { planMerge, applyMerge, sameCandidates, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
@@ -306,6 +306,9 @@ function layoutKey(vis, root) {
   return parts.join('|');
 }
 function renderTree() {
+  return lookup(drawNow);
+}
+function drawNow() {
   searchCache.clear(); // names, links or details may have changed
   const self = selfId();
   const vis = visibleSet();
@@ -378,7 +381,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
   const kbFor = tamilKeyboardTarget()?.id;
   const samePerson = panelFor === ui.selected;
   panelFor = ui.selected;
-  renderPanel($('#panel'), ui.selected, {
+  lookup(() => renderPanel($('#panel'), ui.selected, {
     selfId: selfId(),
     fromId: fromId(),
     showTamil: L.showTamil !== false,
@@ -430,7 +433,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
     })(),
     confirm: confirmBox,
     toast,
-  });
+  }));
   fitPanelText($('#panel'));
   // the Tamil keyboard stays with its box while the same person is shown, else it closes
   if (kbFor) {
@@ -1482,16 +1485,11 @@ async function openTrees() {
         `<h2>Rename tree</h2>
          <div class="fld"><label for="own-name">Name on this computer</label><input id="own-name" name="name" value="${esc(nameOf(info))}" autocomplete="off"></div>
          <p class="hint">Only you see this name. Files you share keep the original name, “${esc(info.name)}”, and opening or merging a file never changes yours.${own ? ' To go back to the original name, clear the box.' : ''}</p>
-         <label class="radio"><input type="checkbox" name="shared"> Change the original name too, for files I share from now on</label>
          <p class="form-err" role="alert" hidden></p>
          <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Rename</button></div>`,
         async (form) => {
           const name = form.elements.name.value.trim();
-          if (name && form.elements.shared.checked) {
-            await api.renameTree(id, name);
-            if (id === tree.id) tree.name = name;
-            setOwnName(id, '');
-          } else setOwnName(id, name === info.name ? '' : name);
+          setOwnName(id, name === info.name ? '' : name);
           return true;
         },
       );
@@ -2682,6 +2680,11 @@ const searchCache = new Map(); // whose terms -> rows
 function searchIndex(from) {
   const key = from || '';
   if (searchCache.has(key)) return searchCache.get(key);
+  const rows = lookup(() => searchRows(from));
+  searchCache.set(key, rows);
+  return rows;
+}
+function searchRows(from) {
   const self = selfId();
   const rows = Object.values(S.people).map((p) => {
     const rel = from ? relate(from, p.id, from === self) : null;
@@ -2719,7 +2722,6 @@ function searchIndex(from) {
     };
   });
   rows.sort((a, b) => a.name.localeCompare(b.name));
-  searchCache.set(key, rows);
   return rows;
 }
 

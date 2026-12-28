@@ -258,6 +258,7 @@ export function mutate(fn, { key = null } = {}) {
   }
   lastKey = key;
   lastTime = now;
+  index = null;
   const r = fn(S);
   scheduleSave();
   return r;
@@ -337,15 +338,37 @@ export function yearsLabel(p) {
   return b ? `b. ${b}` : '';
 }
 
+// Working something out for everyone (search, drawing) asks who is linked to whom many thousands of
+// times. Inside `lookup` the links are sorted by person once, instead of read through every time.
+let index = null;
+const live = () => (index && index.unions === S.unions && index.links === S.links && index.people === S.people ? index : null);
+/** Runs `fn` with fast lookups. `fn` must only read the tree, and not wait for anything. */
+export function lookup(fn) {
+  if (live()) return fn();
+  const add = (map, k, v) => (map.get(k) || map.set(k, []).get(k)).push(v);
+  const x = { people: S.people, unions: S.unions, links: S.links, unionsOf: new Map(), ofUnion: new Map(), ofChild: new Map(), at: new Map(), paths: new Map() };
+  for (const u of Object.values(S.unions)) for (const p of new Set(u.partners)) add(x.unionsOf, p, u);
+  Object.values(S.links).forEach((l, i) => (x.at.set(l, i), add(x.ofUnion, l.union, l), add(x.ofChild, l.child, l)));
+  const before = index;
+  index = x;
+  try {
+    return fn();
+  } finally {
+    index = before;
+  }
+}
+
 export function unionsOf(id) {
-  return Object.values(S.unions).filter((u) => u.partners.includes(id));
+  const x = live();
+  return x ? [...(x.unionsOf.get(id) || [])] : Object.values(S.unions).filter((u) => u.partners.includes(id));
 }
 export function linksOfUnion(unionId) {
-  return Object.values(S.links).filter((l) => l.union === unionId);
+  const x = live();
+  return x ? [...(x.ofUnion.get(unionId) || [])] : Object.values(S.links).filter((l) => l.union === unionId);
 }
 /** The unions this person is a child of, with the link type. */
 export function parentLinks(id) {
-  return Object.values(S.links)
+  return (live()?.ofChild.get(id) || (live() ? [] : Object.values(S.links)))
     .filter((l) => l.child === id && S.unions[l.union])
     .map((l) => ({ link: l, union: S.unions[l.union] }));
 }
@@ -381,7 +404,14 @@ export function siblingsOf(id) {
   const myUnions = new Set(mine.map((x) => x.union.id));
   const myParents = new Set(mine.flatMap((x) => x.union.partners));
   const res = new Map();
-  for (const l of Object.values(S.links)) {
+  const x = live();
+  let links;
+  if (x) {
+    // only the families this could come from, in the same order as reading them all
+    const unions = new Set([...myUnions, ...[...myParents].flatMap((p) => (x.unionsOf.get(p) || []).map((u) => u.id))]);
+    links = [...unions].flatMap((u) => x.ofUnion.get(u) || []).sort((a, b) => x.at.get(a) - x.at.get(b));
+  } else links = Object.values(S.links);
+  for (const l of links) {
     if (l.child === id || l.type === 'step' || !S.people[l.child]) continue;
     const u = S.unions[l.union];
     if (!u) continue;
@@ -407,16 +437,21 @@ export function neighbors(id) {
 export function pathBetween(a, b) {
   if (!a || !b || !S.people[a] || !S.people[b]) return [];
   if (a === b) return [a];
-  const prev = new Map([[a, null]]);
-  const q = [a];
-  while (q.length) {
-    const c = q.shift();
-    if (c === b) break;
-    for (const n of neighbors(c))
-      if (!prev.has(n)) {
-        prev.set(n, c);
-        q.push(n);
-      }
+  const x = live();
+  let prev = x?.paths.get(a);
+  if (!prev) {
+    prev = new Map([[a, null]]);
+    const q = [a];
+    while (q.length) {
+      const c = q.shift();
+      if (c === b && !x) break; // with fast lookups the whole way round is kept for the next person
+      for (const n of neighbors(c))
+        if (!prev.has(n)) {
+          prev.set(n, c);
+          q.push(n);
+        }
+    }
+    x?.paths.set(a, prev);
   }
   if (!prev.has(b)) return [];
   const chain = [];
