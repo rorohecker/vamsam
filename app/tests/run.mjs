@@ -5,6 +5,7 @@
 const inNode = typeof window === 'undefined';
 if (inNode) {
   globalThis.window = { addEventListener() {} };
+  globalThis.document = {}; // tree.js looks for document.fonts when it loads
   const kept = new Map();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) } });
 }

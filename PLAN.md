@@ -354,7 +354,7 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
-## Done in 0.14.0 (getting ready for 1.0.0)
+## Done in 0.14.1 (getting ready for 1.0.0; 0.14.0 was never published)
 - Lotuses to add parents only stand over the family itself, not over people who married in or their own
   families (model.js marriedIn). Parents can still be added from their details.
 - Merging matches people by their permanent id only. The name-based "Maybe the same as…" suggestions are gone;
