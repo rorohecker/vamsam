@@ -30,6 +30,7 @@ That is expected. [INSTALL.md](INSTALL.md) shows how to get past it. Vamsam upda
 | Tidy a big tree | Pick someone, then **Fold away their branch for now**. It's temporary and deletes nobody: click the **+N** under them to show it again. |
 | Hide someone's ancestors | Pick them, then tick **Don't show their ancestors**. A lotus bud stands there instead; click it, or untick the box, to bring them back. Only your computer changes, not the family tree. |
 | Add many people | Pick someone, then **Add several at once** and type a list of names. |
+| Link two people already in the tree | Pick one, then **Connect to someone already in the tree**. Use it when cousins marry, or when two families are joined by more than one marriage. |
 | Move around | Drag the tree, or hold an arrow key. Mouse wheel zooms. The small map in the corner jumps anywhere. |
 | See dates coming up | The cake button at the top: birthdays, anniversaries, Amavasai, thithis. |
 | Share with family | **⋯ → Share with family…** (whole tree or one side). Send the password separately. |

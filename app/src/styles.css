@@ -745,6 +745,17 @@ body.easy-see .hint, body.easy-see .fine, body.easy-see .sub, body.easy-see .pat
 .bud .sepal { fill: #5E7A4E; }
 .bud:hover .petal { stroke: var(--seal); stroke-width: 1.7; }
 .bud:focus-visible .bud-hit { stroke: var(--seal); stroke-width: 2; }
+/* connect two people already in the tree */
+.connect-form .finder-list { position: static; width: 100%; max-height: 210px; margin-top: 4px; box-shadow: none; }
+.connect-form > .fld, .connect-form [data-more], .connect-form .connect-note { margin-top: 14px; }
+.connect-form .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 16px; }
+.connect-form [data-more] { display: grid; gap: 14px; }
+.connect-form .actions.sticky { bottom: -28px; margin-bottom: -28px; }
+.connect-form [data-more]:empty { display: none; }
+.connect-note { border-left: 3px solid var(--line); padding-left: 10px; }
+.connect-note.is-bad { border-color: var(--seal); color: var(--seal); }
+.already { display: block; margin: -8px 0 8px; }
+.rel-also { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); margin-top: 4px; }
 /* add several at once */
 .many-form textarea { width: 100%; box-sizing: border-box; }
 .many-gone { align-self: end; }

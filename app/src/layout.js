@@ -1,7 +1,7 @@
 // Places people in rows by generation: couples side by side, children under their parents.
 // Ordering uses a few barycenter passes; spacing is then relaxed so nothing overlaps.
 
-import { P, parentsOf, parentLinks, childrenOf, partnersOf, linksOfUnion, unionsOf, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst } from './model.js';
+import { S, P, parentsOf, parentLinks, childrenOf, partnersOf, linksOfUnion, unionsOf, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst } from './model.js';
 
 export const NODE_GAP = 128; // between partners
 export const BLOCK_GAP = 150; // between couples/singles
@@ -96,6 +96,30 @@ export function build(visible, rootId, byCloseness) {
   };
   bfs(visible.has(rootId) ? rootId : list[0]);
   for (const id of list) if (!gen.has(id)) bfs(id);
+
+  // Someone who belongs in two ways (an uncle who married his niece, families joined by several
+  // marriages) can be reached at two different rows. Children always go below both parents, and a
+  // couple shares the lower partner's row.
+  const kidLinks = Object.values(S.links).flatMap((l) => (visible.has(l.child) ? (S.unions[l.union]?.partners || []).filter((p) => visible.has(p)).map((p) => [p, l.child]) : []));
+  const couples = Object.values(S.unions).map((u) => u.partners.filter((p) => visible.has(p))).filter((ps) => ps.length === 2);
+  const settle = (withCouples) => {
+    for (let pass = 0; pass <= list.length + 1; pass++) {
+      let moved = false;
+      const down = (id, g0) => gen.get(id) < g0 && (gen.set(id, g0), (moved = true));
+      for (const [p, c] of kidLinks) down(c, gen.get(p) + 1);
+      if (withCouples) for (const [a, b] of couples) down(a, gen.get(b)), down(b, gen.get(a));
+      if (!moved) return true;
+    }
+    return false;
+  };
+  const found = new Map(gen);
+  if (!settle(true)) {
+    // couples that can't share a row whatever is done: only children below parents, then
+    for (const [id, g0] of found) gen.set(id, g0);
+    settle(false);
+  }
+  const g00 = gen.get(visible.has(rootId) ? rootId : list[0]);
+  if (g00) for (const id of list) gen.set(id, gen.get(id) - g00); // you stay on row 0
 
   // 2. blocks: partners in the same generation stay together
   const blockOf = new Map();

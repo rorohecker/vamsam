@@ -354,6 +354,17 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
+## Done in 0.12.0
+- "Connect to someone already in the tree" (connect.js): marriage, parent, child or sibling between two people
+  who are both here, also from "They're already in the tree" in the add form. Links they had stay. Refuses
+  loops (nobody their own ancestor), duplicates, and a third birth parent. Brothers and sisters recorded
+  without that parent can come along.
+- Related in more than one way: a husband or wife who is also a cousin is husband or wife first, and the panel
+  lists the other ways ("Also Athai magan", kinship.js alsoRelated).
+- Merging: when both copies connected the same couple, parent or siblings, that is one link, not two; siblings
+  connected without parents are no longer dropped.
+- Layout: children always below both parents, and couples share a row (uncle and niece, repeated marriages).
+
 ## Done in 0.11.1
 - Arrow keys glide the tree while held (diagonal with two keys, stops at the family's edge). Jumping to
   the nearest person, which they did before, is Shift + arrow.

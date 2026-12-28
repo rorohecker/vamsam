@@ -267,7 +267,10 @@ export function relate(self, t, own = true) {
   let out;
   if (self === t) out = { en: 'You', ta: T('Naan', 'நான்'), detail: 'This is you' };
   else {
-    const r = blood(self, t);
+    // a husband or wife who is also a cousin is your husband or wife first
+    const wed = unionsOf(self).find((u) => u.partners.includes(t) && u.status !== 'divorced');
+    if (wed) out = spouseTerm(t, wed);
+    const r = out ? null : blood(self, t);
     if (r) {
       out = { en: cap(englishBlood(r, t, self)), ta: tamilBlood(r, t, self), detail: r.up + r.down > 1 && !(r.up === 1 && r.down === 1) ? describe(r, t) : '' };
       if (r.adopted) out.detail = (out.detail ? out.detail + ' · ' : '') + 'by adoption';
@@ -322,4 +325,69 @@ export function relate(self, t, own = true) {
   if (own && (p.callLatin || p.callTamil)) out.ta = T(p.callLatin || out.ta?.latin || '', p.callTamil || '');
   out.path = path;
   return out;
+}
+
+/** Every line up from `id` through parents (not step-parents): [id, ..., ancestor], nearest first. */
+function linesUp(id) {
+  const out = [[id]];
+  for (let i = 0; i < out.length && out.length < 3000; i++) {
+    const c = out[i][out[i].length - 1];
+    if (c.startsWith('u:')) continue;
+    for (const { link, union } of parentLinks(c)) {
+      if (link.type === 'step') continue;
+      const ps = union.partners.filter((p) => S.people[p] && !out[i].includes(p));
+      // brothers and sisters without parents in the tree meet at the empty couple
+      for (const p of ps.length ? ps : ['u:' + union.id]) out.push([...out[i], p]);
+    }
+  }
+  return out;
+}
+
+/**
+ * The other ways `t` is related to `self`, beyond what relate() says: when cousins marry, or two
+ * families are joined by more than one marriage. [{ en, ta, detail }], nearest first, at most 3.
+ */
+export function alsoRelated(self, t) {
+  if (!P(self) || !P(t) || self === t) return [];
+  const main = relate(self, t, false);
+  const found = [];
+  // by blood: each pair of lines that meets only at the top
+  const mine = new Map();
+  for (const l of linesUp(self)) {
+    const top = l[l.length - 1];
+    (mine.get(top) || mine.set(top, []).get(top)).push(l);
+  }
+  const theirs = linesUp(t);
+  const seen = new Set();
+  const byBlood = [];
+  for (const b of theirs)
+    for (const a of mine.get(b[b.length - 1]) || []) {
+      if (a.slice(0, -1).some((x) => b.includes(x)) || b.slice(0, -1).some((x) => a.includes(x))) continue;
+      // both grandparents of one couple are one way of being related, not two
+      const key = a.length === 1 || b.length === 1 ? `${a}|${b}` : `${a.slice(0, -1)}|${b.slice(0, -1)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      byBlood.push({ up: a.length - 1, down: b.length - 1, selfLine: [...a].reverse(), tLine: [...b].reverse() });
+    }
+  byBlood.sort((x, y) => x.up + x.down - y.up - y.down);
+  for (const r of byBlood) found.push({ en: cap(englishBlood(r, t, self)), ta: tamilBlood(r, t, self), detail: r.up + r.down > 1 && !(r.up === 1 && r.down === 1) ? describe(r, t) : '' });
+  // by marriage; a father's wife who is your mother, or a wife's son who is yours, is nothing new
+  const above = (x, of) => (of === self ? mine.has(x) : theirs.some((l) => l[l.length - 1] === x));
+  for (const sp of partnersOf(t)) {
+    if (sp.id === self || sp.union.status === 'divorced' || (above(t, self) && above(sp.id, self))) continue;
+    const rr = blood(self, sp.id);
+    if (rr) found.push(inLaw(self, t, sp.id, rr));
+  }
+  for (const sp of partnersOf(self)) {
+    if (sp.id === t || sp.union.status === 'divorced' || (above(self, t) && above(sp.id, t))) continue;
+    const rr = blood(sp.id, t);
+    if (rr) found.push(partnersKin(self, t, sp.id, rr));
+  }
+  const said = new Set([`${main.en}|${main.detail || ''}`]);
+  return found
+    .filter((x) => {
+      const s = `${x.en}|${x.detail || ''}`;
+      return !said.has(s) && said.add(s);
+    })
+    .slice(0, 3);
 }

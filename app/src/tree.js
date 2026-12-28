@@ -138,7 +138,7 @@ export function drawTree(world, ctx) {
       const [a, b] = ps.map((p) => pos.get(p));
       const adjacent = Math.abs(a.y - b.y) < 1 && Math.abs(a.x - b.x) <= 140;
       sx = (a.x + b.x) / 2;
-      sy = adjacent ? a.y + 4 : a.y + R + 30;
+      sy = adjacent ? a.y + 4 : Math.max(a.y, b.y) + R + 30;
     } else if (ps.length === 1) {
       const a = pos.get(ps[0]);
       sx = a.x;

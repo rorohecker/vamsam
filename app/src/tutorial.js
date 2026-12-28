@@ -97,6 +97,7 @@ const PAGES = [
         <li>Type their name. Only the first name is needed; leave anything you don’t know empty.</li>
         <li>Not sure of a date? Put just the year and tick <b>about</b>.</li>
         <li>Press <b>Add to the tree</b>. They appear joined to the right person.</li>
+        <li>Are both people here already? Use <b>Connect to someone already in the tree</b> instead, so nobody is added twice.</li>
       </ol>`,
     show: '#panel .add',
   },

@@ -133,7 +133,8 @@ export function planMerge(theirs) {
     old: !fmt.format,
   };
   const items = [];
-  const T = { people: theirs.people || {}, unions: theirs.unions || {}, links: theirs.links || {}, photos: theirs.photos || {}, media: theirs.media || {} };
+  // the same two people may have been connected in both copies: that is one couple, not two
+  const T = withAliases({ people: theirs.people || {}, unions: theirs.unions || {}, links: theirs.links || {}, photos: theirs.photos || {}, media: theirs.media || {} }, new Map());
   const mediaTitle = (m, rows) => `${m.kind === 'audio' ? 'Recording' : 'Photo'} of ${nameIn(m.person, rows)}`;
 
   /* new people (with how they connect, worked out from their file) */
@@ -425,11 +426,18 @@ function withAliases(T, alias) {
   const key = (ps) => [...new Set(ps)].sort().join('+');
   const mineByPartners = new Map(Object.values(S.unions).filter((u) => (u.partners || []).length).map((u) => [key(u.partners), u.id]));
   const unionAlias = new Map();
+  // brothers and sisters without parents: the same family if they share one of them
+  const mineByChild = new Map(Object.values(S.links).filter((l) => S.unions[l.union] && !(S.unions[l.union].partners || []).length).map((l) => [l.child, l.union]));
   for (const [uid, u] of Object.entries(T.unions)) {
     const partners = [...new Set((u.partners || []).map(id))];
-    const same = partners.length && mineByPartners.get(key(partners));
-    if (same && !S.unions[uid]) unionAlias.set(uid, same);
-    else out.unions[uid] = { ...u, partners };
+    const same = partners.length
+      ? mineByPartners.get(key(partners))
+      : Object.values(T.links).filter((l) => l.union === uid).map((l) => mineByChild.get(id(l.child))).find(Boolean);
+    if (same && !S.unions[uid]) {
+      unionAlias.set(uid, same);
+      // what they wrote about the couple (married since…) is compared with yours
+      if (partners.length && !T.unions[same]) out.unions[same] = { ...u, id: same, partners: [...S.unions[same].partners] };
+    } else out.unions[uid] = { ...u, partners };
   }
   const have = new Set(Object.values(S.links).map((l) => `${l.child}>${l.union}`));
   for (const [lid, l] of Object.entries(T.links)) {
@@ -469,7 +477,14 @@ export function applyMerge(plan) {
       done.added++;
     } else if (it.kind === 'add') {
       if (!T[it.table][it.id]) continue; // a couple or link that turned out to be one you have
-      S[it.table][it.id] = structuredClone(T[it.table][it.id]);
+      const row = T[it.table][it.id];
+      if (it.table === 'links' && !S.unions[row.union]) {
+        // brothers and sisters connected without parents hang from a couple with nobody in it yet
+        const u = T.unions[row.union];
+        const settled = Object.values(T.links).some((l) => l.union === row.union && Object.values(S.links).some((m) => m.child === l.child && m.type === 'birth'));
+        if (u && !(u.partners || []).length && !settled) S.unions[row.union] = structuredClone(u);
+      }
+      S[it.table][it.id] = structuredClone(row);
       done.added++;
     } else if (it.kind === 'change') {
       const row = S[it.table][it.id];

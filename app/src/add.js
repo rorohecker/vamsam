@@ -49,7 +49,7 @@ function callName(kind, personId, form) {
   }
 }
 
-/** Opens the dialog; resolves with the new person's id, or null if cancelled. */
+/** Opens the dialog; resolves with the new person's id, null if cancelled, or 'existing' to connect someone already here. */
 export function openAdd(dialog, kind, personId) {
   const p = P(personId);
   const name = esc(shortName(p));
@@ -134,6 +134,7 @@ export function openAdd(dialog, kind, personId) {
   dialog.innerHTML = `
     <form method="dialog" class="add-form">
       <h2>${TITLES[kind]} <span>for ${name}</span></h2>
+      ${Object.keys(S.people).length > 1 ? '<button type="button" class="text-btn already" data-existing>They’re already in the tree</button>' : ''}
       <fieldset class="gender-pick"><legend class="sr-only">Who</legend>
         <label><input type="radio" name="gender" value="male"> ${m}</label>
         <label><input type="radio" name="gender" value="female"> ${f}</label>
@@ -214,6 +215,7 @@ export function openAdd(dialog, kind, personId) {
 
   return new Promise((resolve) => {
     form.querySelector('[data-cancel]').addEventListener('click', () => dialog.close('cancel'));
+    form.querySelector('[data-existing]')?.addEventListener('click', () => dialog.close('existing'));
     form.addEventListener('submit', (e) => {
       if (!form.given.value.trim()) {
         e.preventDefault();
@@ -223,6 +225,7 @@ export function openAdd(dialog, kind, personId) {
     dialog.addEventListener(
       'close',
       () => {
+        if (dialog.returnValue === 'existing') return resolve('existing');
         if (dialog.returnValue !== 'ok') return resolve(null);
         const fd = new FormData(form);
         resolve(apply(kind, personId, fd, readDate(form, 'born'), fd.get('deceased') ? readDate(form, 'died') : ''));

@@ -12,6 +12,7 @@ import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
 import { openAddMany } from './addmany.js';
+import { openConnect } from './connect.js';
 import { loadSample } from './sample.js';
 import { dateInputs, readDate, daysUntil, ageOn, dayMonth, isApprox } from './dates.js';
 import { personStatus, starBirthday, starNames, fitPanelText } from './panel.js';
@@ -397,6 +398,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
     onWhoAmI: () => openWhoAmI(),
     onFold: toggleFold,
     onAddMany: addSeveral,
+    onConnect: connectPeople,
     onAncestors: toggleAncestors,
     ancestorInfo: (() => {
       const id = ui.selected;
@@ -2731,11 +2733,12 @@ function searchPeople(q, from = fromId()) {
 
 /**
  * A name box with a drop-down of matching people. `relTo()`: whose relationship terms to show
- * beside each name. `onPick(id)`. `onEmpty()`: the box was cleared and left.
+ * beside each name. `skip`: someone to leave out. `onPick(id)`. `onEmpty()`: the box was cleared and left.
  */
-function makeCombo(input, listEl, { relTo, current, onPick, onEmpty, after }) {
+function makeCombo(input, listEl, { relTo, current, onPick, onEmpty, after, skip }) {
   let hits = [];
   let active = 0;
+  const find = (q) => searchPeople(q, relTo()).filter((h) => h.p.id !== skip);
   const key = input.id;
   const draw = () => {
     listEl.innerHTML = hits.length
@@ -2766,12 +2769,12 @@ function makeCombo(input, listEl, { relTo, current, onPick, onEmpty, after }) {
   };
   input.addEventListener('focus', () => {
     input.select();
-    hits = searchPeople('', relTo());
+    hits = find('');
     active = Math.max(0, hits.findIndex((h) => h.p.id === current()));
     draw();
   });
   input.addEventListener('input', () => {
-    hits = searchPeople(input.value, relTo());
+    hits = find(input.value);
     active = 0;
     draw();
   });
@@ -2910,6 +2913,7 @@ function moveSelection(dx, dy) {
 
 async function addRelative(kind, personId) {
   const nid = await openAdd($('#add-dialog'), kind, personId);
+  if (nid === 'existing') return connectPeople(personId, kind);
   if (nid) {
     revealAncestor(nid);
     ui.selected = nid;
@@ -2918,6 +2922,21 @@ async function addRelative(kind, personId) {
     if (p) viewport.centerOn(p.x, p.y);
     else if (ui.side) toast(`${shortName(P(nid))} isn’t on the side being shown. Click empty space (or press Esc) to see everyone.`);
   }
+}
+
+/** A link between two people who are both in the tree already. */
+async function connectPeople(personId, kind) {
+  const other = await openConnect($('#add-dialog'), personId, {
+    kind,
+    combo: (input, listEl, opts) => makeCombo(input, listEl, { relTo: () => personId, ...opts }),
+  });
+  if (!other) return;
+  revealPerson(other);
+  revealAncestor(other);
+  ui.selected = personId;
+  renderAll();
+  keepClear(personId);
+  toast(`${shortName(P(personId))} and ${shortName(P(other))} are connected.`, false, { label: 'Undo', run: doUndo });
 }
 
 /** A list of brothers & sisters or children, added in one go. */

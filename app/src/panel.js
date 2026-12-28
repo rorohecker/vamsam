@@ -4,7 +4,7 @@ import {
   S, P, mutate, shortName, fullName, initial, yearsLabel, parentLinks, partnersOf, childrenOf, siblingsOf, oldestFirst,
   removePerson, pruneUnions, unionsOf, setSelf,
 } from './model.js';
-import { relate } from './kinship.js';
+import { relate, alsoRelated } from './kinship.js';
 import { esc, INK, SEAL } from './tree.js';
 import { dateInputs, readDate, formatDate, ageOn } from './dates.js';
 import { openTamilKeyboard } from './tamilkb.js';
@@ -122,6 +122,8 @@ export function renderPanel(el, id, ctx) {
   const ink = INK[side];
   const main = ctx.showTamil && rel.ta?.latin ? rel.ta.latin : rel.en;
   const second = ctx.showTamil && rel.ta?.latin ? [rel.en, rel.detail].filter(Boolean).join(' · ') : rel.detail;
+  // cousins who married, or families joined twice: the other ways they are related
+  const also = from ? alsoRelated(from, id) : [];
   const pathText =
     rel.path?.length > 1 ? rel.path.map((x) => shortName(P(x))).join(' → ') : isSelf && !other ? 'Every line is drawn from you.' : '';
   const place = p.livesIn || p.birthPlace || '';
@@ -162,6 +164,12 @@ export function renderPanel(el, id, ctx) {
       <div class="term-line"><span class="term">${esc(main)}</span>${ctx.showTamil && rel.ta?.script ? `<span class="ta" lang="ta">${esc(rel.ta.script)}</span>` : ''}</div>
       ${second ? `<div class="rel-en">${esc(second)}</div>` : ''}
       ${pathText ? `<div class="path">${esc(pathText)}</div>` : ''}
+      ${also
+        .map((r) => {
+          const ta = ctx.showTamil && r.ta?.latin;
+          return `<div class="rel-also">Also ${ta ? `<b>${esc(ta)}</b> · ` : ''}${esc([ta ? r.en : r.en.charAt(0).toLowerCase() + r.en.slice(1), r.detail].filter(Boolean).join(' · '))}</div>`;
+        })
+        .join('')}
     </div>
   </div>
 
@@ -174,6 +182,7 @@ export function renderPanel(el, id, ctx) {
       <button class="btn" data-add="partner">Partner</button>
     </div>
     <button class="text-btn fold-btn" data-act="many">Add several at once (a list of names)…</button>
+    ${Object.keys(S.people).length > 1 ? '<button class="text-btn fold-btn" data-act="connect">Connect to someone already in the tree…</button>' : ''}
     ${
       ctx.ancestorInfo
         ? `<label class="check-line hide-line"><input type="checkbox" data-act="ancestors"${ctx.ancestorInfo.off ? ' checked' : ''}>
@@ -513,6 +522,7 @@ function bind(el, id, ctx) {
     ctx.onChange(true);
   });
   el.querySelector('[data-act="whoami"]')?.addEventListener('click', () => ctx.onWhoAmI());
+  el.querySelector('[data-act="connect"]')?.addEventListener('click', () => ctx.onConnect?.(id));
   el.querySelector('[data-act="many"]')?.addEventListener('click', () => ctx.onAddMany?.(id));
   el.querySelector('[data-act="ancestors"]')?.addEventListener('change', () => ctx.onAncestors?.(id));
   el.querySelector('[data-act="fold"]')?.addEventListener('click', () => ctx.onFold?.(id));
