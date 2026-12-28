@@ -25,7 +25,7 @@ const art = {
       <p class="tut-small">Details</p>
       <div class="tut-field"><span>Given name</span><b>Priya</b></div>
       <div class="tut-field"><span>Lives in</span><b>Chennai<i class="tut-caret"></i></b></div>
-      <p class="tut-small">Notes · 🔒 private · never shared</p>
+      <p class="tut-small">General notes · for everyone</p>
     </div>`,
   save: `<div class="tut-mock tut-row">
       <span class="tut-sq" title="Undo">↶</span><span class="tut-sq" title="Redo">↷</span>
@@ -111,7 +111,7 @@ const PAGES = [
         <li>There is <b>no Save button to press</b>: it keeps what you type straight away.</li>
         <li>Headings such as <b>Contact</b> or <b>Stars &amp; signs</b> open when you ${CLICK.split(' (')[0]} them.</li>
       </ol>
-      <p class="tut-note">🔒 <b>Notes</b> are private: they never leave this computer, even when you share the tree.</p>`,
+      <p class="tut-note"><b>General notes</b> are for everyone: they go along when you share the tree. 🔒 <b>My private notes</b> never leave this computer.</p>`,
     show: '#panel',
   },
   {

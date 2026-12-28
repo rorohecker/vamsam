@@ -1,7 +1,7 @@
 // Places people in rows by generation: couples side by side, children under their parents.
 // Ordering uses a few barycenter passes; spacing is then relaxed so nothing overlaps.
 
-import { S, P, parentsOf, parentLinks, childrenOf, partnersOf, linksOfUnion, unionsOf, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst } from './model.js';
+import { S, P, parentsOf, parentLinks, childrenOf, partnersOf, linksOfUnion, unionsOf, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst, descendantsOf, coChildren as siblingsLinked } from './model.js';
 
 export const NODE_GAP = 128; // between partners
 export const BLOCK_GAP = 150; // between couples/singles
@@ -34,12 +34,61 @@ function arrange(comp, order) {
 
 /** visible: Set of ids. Returns Map id -> {x, y, gen}.
  *  Two candidates are built, one ordered by closeness to the root (you) and one purely to keep lines
- *  from crossing; the one with fewer crossing lines wins, closeness on a tie. */
+ *  from crossing. The one that keeps your aunts, uncles and cousins together beside your parents and
+ *  you wins; when both do equally well, the one with fewer crossing lines. */
 export function computeLayout(visible, rootId) {
   const a = build(visible, rootId, true);
   if (!a.cross) return a.pos;
   const b = build(visible, rootId, false);
-  return b.cross < a.cross ? b.pos : a.pos;
+  const sa = strangersBetween(a.pos, rootId);
+  const sb = strangersBetween(b.pos, rootId);
+  return sb < sa || (sb === sa && b.cross < a.cross) ? b.pos : a.pos;
+}
+
+/** How many other people stand between your parents and their brothers & sisters, and you and your cousins. */
+function strangersBetween(pos, me) {
+  if (!pos.has(me)) return 0;
+  const shown = (xs) => [...new Set(xs)].filter((x) => pos.has(x));
+  const parents = shown(parentsOf(me).filter((p) => p.type !== 'step').map((p) => p.id));
+  const besides = (id) => [...siblingsOf(id).keys(), ...siblingsLinked(id)];
+  const aunts = shown(parents.flatMap(besides));
+  const cousins = shown(aunts.flatMap((a) => childrenOf(a).map((c) => c.id)));
+  const close = new Set([me, ...besides(me), ...parents, ...aunts, ...cousins]);
+  for (const id of [...close]) for (const p of partnersOf(id)) close.add(p.id);
+  const others = new Map(); // row -> where everyone else stands
+  for (const [id, q] of pos) if (!close.has(id)) (others.get(q.gen) || others.set(q.gen, []).get(q.gen)).push(q.x);
+  let n = 0;
+  const count = (from, ids) => {
+    // each side of the row once: up to the farthest of them
+    const a = pos.get(from);
+    const xs = ids.map((id) => pos.get(id)).filter((q) => q.gen === a.gen).map((q) => q.x);
+    const lo = Math.min(a.x, ...xs);
+    const hi = Math.max(a.x, ...xs);
+    for (const x of others.get(a.gen) || []) if (x > lo && x < hi) n++;
+  };
+  for (const p of parents) count(p, shown(besides(p)));
+  count(me, cousins);
+  return n;
+}
+
+/** Which branch each blood relative is on: 0 your own (you and your descendants), 1 your parents'
+ *  (brothers, sisters, nephews), 2 your grandparents' (aunts, uncles, cousins), 3 great-uncles'… */
+function branches(id) {
+  const out = new Map();
+  const take = (roots, n) => {
+    for (const x of descendantsOf(roots)) if (!out.has(x)) out.set(x, n);
+  };
+  take([id], 0);
+  const seen = new Set([id]);
+  for (let level = [id], n = 1; level.length; n++) {
+    const next = [];
+    // brothers and sisters, also when linked without their parents in the tree
+    const besides = level.flatMap((c) => [...siblingsOf(c).keys(), ...siblingsLinked(c)]);
+    for (const c of level) for (const p of parentsOf(c)) if (p.type !== 'step' && !seen.has(p.id)) seen.add(p.id), next.push(p.id);
+    take([...next, ...besides], n);
+    level = next;
+  }
+  return out;
 }
 
 export function build(visible, rootId, byCloseness) {
@@ -188,6 +237,15 @@ export function build(visible, rootId, byCloseness) {
     const shift = cursor / 2;
     for (const b of row) b.x -= shift;
   };
+  const root = byCloseness && visible.has(rootId) ? rootId : null;
+  const kin = root ? branches(root) : new Map(); // married-in people have none
+  const kinOf = (id) => kin.get(id) ?? Infinity;
+  // A couple belongs with the family of whoever is closer to you, or an aunt would be drawn over
+  // among her husband's relatives. found: [[id, value]] -> the values that count.
+  const closest = (found) => {
+    const k = Math.min(...found.map(([id]) => kinOf(id)));
+    return found.filter(([id]) => kinOf(id) === k).map(([, v]) => v);
+  };
   // want: where this block's centre should be, given its parents (down) or children (up)
   const want = (b, down) => {
     const vals = [];
@@ -195,15 +253,40 @@ export function build(visible, rootId, byCloseness) {
       const rel = down ? visParents(m) : visKids(m);
       let a = avg(rel.map(xOf));
       if (a == null && down) a = avg(coChildren(m).filter((c) => visible.has(c)).map(xOf)); // their parents aren't shown
-      if (a != null) vals.push(a - off(m));
+      if (a != null) vals.push([m, a - off(m)]);
     }
-    return avg(vals);
+    return avg(down ? closest(vals) : vals.map(([, v]) => v));
   };
 
-  const root = byCloseness && visible.has(rootId) ? rootId : null;
   const sides = root ? computeSides(root) : new Map();
   const line = root ? new Set([root, ...ancestorsOf(root)]) : new Set();
-  const lean = (id) => (sides.get(id) === 'p' ? 1 : sides.get(id) === 'm' ? -1 : 0); // which way is "the middle"
+  const lean0 = (id) => (sides.get(id) === 'p' ? 1 : sides.get(id) === 'm' ? -1 : 0); // which way is "the middle"
+  // Husbands, wives and their families go with the relative they came in through, just outside
+  // your own aunts, uncles and cousins. Your partner's family has no side of its own: it goes on
+  // whichever side has fewer people, never in the middle between you and your aunts.
+  const near = new Map(); // id -> { lean, tier }
+  if (root) {
+    const q = list.filter((id) => kin.has(id)).sort((a, b) => kin.get(a) - kin.get(b));
+    let more = 0;
+    for (const id of q) {
+      near.set(id, { lean: lean0(id), tier: kin.get(id) });
+      more += lean0(id);
+    }
+    while (q.length) {
+      const c = q.shift();
+      const { lean: l, tier } = near.get(c);
+      const reach = (x, at) => {
+        if (!visible.has(x.id) || near.has(x.id)) return;
+        near.set(x.id, at);
+        q.push(x.id);
+      };
+      const beside = { lean: l, tier: tier <= 2 ? Math.floor(tier) + 0.5 : tier };
+      for (const x of [...partnersOf(c), ...childrenOf(c)]) reach(x, beside);
+      for (const x of parentsOf(c)) reach(x, tier < 2 ? { lean: l || (more > 0 ? -1 : 1), tier: 2.75 } : beside);
+    }
+  }
+  const lean = (id) => near.get(id)?.lean ?? 0;
+  const tierOf = (b) => Math.min(...b.members.map((id) => near.get(id)?.tier ?? 99));
   for (const g0 of gens) {
     const row = rows.get(g0);
     row.sort((p, q) => avg(q.members.map(lean)) - avg(p.members.map(lean))); // dad's side (lean 1) first
@@ -264,24 +347,21 @@ export function build(visible, rootId, byCloseness) {
       const k = dir < 0 ? order.length - order.indexOf(m) : order.indexOf(m) + 1;
       return base + dir * 0.001 * k;
     }
-    const vals = [];
-    let rank = null;
+    const found = []; // [id, where their family stands]
     // a partner whose parents are shown decides where the couple goes; brothers & sisters
     // without parents shown only count when no one in the couple has parents here
     const withParents = b.members.some((m) => visParents(m).length);
     for (const m of b.members) {
       let a = avg(visParents(m).map(xOf));
-      if (a == null && !withParents) {
+      if (a == null && (!withParents || b.members.every((x) => x === m || kinOf(m) < kinOf(x)))) {
         const u = birthUnion(m);
         if (u && hasVisCo(m)) a = groupAnchor(u);
       }
-      if (a != null) {
-        vals.push(a);
-        if (rank == null || line.has(m)) rank = placeInFamily(m);
-      }
+      if (a != null) found.push([m, a]);
     }
-    const k = avg(vals);
-    return k == null ? null : k + (rank ?? 0) * 0.5;
+    if (!found.length) return null;
+    const lead = found.find(([m]) => line.has(m)) || found.reduce((p, q) => (kinOf(q[0]) < kinOf(p[0]) ? q : p));
+    return avg(closest(found)) + placeInFamily(lead[0]) * 0.5;
   };
   // Going up, blocks sort by their children; a block with no children here keeps to its side.
   const upKey = (b) => {
@@ -289,12 +369,14 @@ export function build(visible, rootId, byCloseness) {
     if (w != null) return w;
     return null;
   };
-  const bucket = (b) => Math.sign(avg(b.members.map(lean)) || 0);
+  // a couple is on the side of whoever is closer to you
+  const bucket = (b) => Math.sign(avg(b.members.filter((id) => near.get(id)?.tier === tierOf(b)).map(lean)) || 0);
   const sortRow = (row, down) => {
     anchorOf.clear();
     const keyed = row.map((b) => ({ b, k: (down ? downKey(b) : upKey(b)) ?? b.x }));
     // built around you: dad's side always left of your parents, mum's side right
-    keyed.sort((p, q) => (byCloseness ? bucket(q.b) - bucket(p.b) : 0) || p.k - q.k);
+    // and on each side the branches closest to you nearest the middle
+    keyed.sort((p, q) => (byCloseness ? bucket(q.b) - bucket(p.b) || bucket(p.b) * (tierOf(q.b) - tierOf(p.b)) : 0) || p.k - q.k);
     row.splice(0, row.length, ...keyed.map((x) => x.b));
     pack(row);
   };
@@ -358,6 +440,7 @@ export function build(visible, rootId, byCloseness) {
         const before = crossingsAt(g0);
         if (!before) break;
         if (byCloseness && bucket(row[i]) !== bucket(row[i + 1])) continue; // never across the sides
+        if (byCloseness && bucket(row[i]) && tierOf(row[i]) !== tierOf(row[i + 1])) continue; // nor a branch closer to you outward
         [row[i], row[i + 1]] = [row[i + 1], row[i]];
         pack(row);
         if (crossingsAt(g0) < before) better = true;

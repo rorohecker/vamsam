@@ -79,6 +79,17 @@ function spreadNames(layer) {
   }
 }
 
+/** A closed, pale lotus: family that isn't in the tree yet. `kind`: 'parent' or 'child' of `id`. */
+function lotusToAdd(kind, id, x, y, op, tab = false) {
+  const label = kind === 'child' ? 'No children added yet. Click to add one' : 'Parents not added yet. Click to add them';
+  return (
+    `<g class="add-family" data-id="${esc(id)}" data-kind="${kind}" role="button" tabindex="${tab ? 0 : -1}" aria-label="${kind === 'child' ? 'Add a child' : 'Add their parents'}" opacity="${op}"><title>${label}</title>` +
+    `<circle class="lotus-hit" cx="${x}" cy="${y - 12}" r="18"/><g transform="translate(${x} ${y}) scale(.8)">` +
+    `<path class="petal" d="M0 0C-9 -6 -14 -16 -9 -28C-3 -22 0 -12 0 0Z"/><path class="petal" d="M0 0C9 -6 14 -16 9 -28C3 -22 0 -12 0 0Z"/>` +
+    `<path class="petal front" d="M0 0C-9 -9 -9 -23 0 -34C9 -23 9 -9 0 0Z"/><path class="sepal" d="M-9 -2Q0 5 9 -2Q0 1 -9 -2Z"/></g></g>`
+  );
+}
+
 export function drawTree(world, ctx) {
   const { pos, selfId, selectedId, sides } = ctx;
   const rel = { parents: new Set(), siblings: new Set(), children: new Set(), partners: new Set(), aunts: new Set(), ...ctx.rel };
@@ -129,6 +140,16 @@ export function drawTree(world, ctx) {
         for (const dy of [0, 5])
           out.push(`<path d="M${a.x} ${a.y + R + dy}Q${(a.x + b.x) / 2} ${a.y + R + 46 + dy} ${b.x} ${b.y + R + dy}" fill="none" stroke="${color}" stroke-width="${w}"${dashAttr(dash)} opacity="${op}"/>`);
       }
+    }
+    // a couple with no children in the tree: a lotus hangs where they would be
+    if (ps.length === 2 && !linksOfUnion(u.id).length && u.status !== 'divorced' && u.status !== 'separated') {
+      const [a, b] = ps.map((p) => pos.get(p));
+      const beside = Math.abs(a.y - b.y) < 1 && Math.abs(a.x - b.x) <= 140;
+      const x = (a.x + b.x) / 2;
+      const y = beside ? a.y + 44 : Math.max(a.y, b.y) + R + 58;
+      const op = focus && !ps.includes(selectedId) ? FADE : 0.85;
+      const own = ps.find((p) => !Object.values(S.unions).some((o) => o !== u && o.partners.includes(p))) || ps[0];
+      ties.push(`<path d="M${x} ${beside ? a.y + 6 : y - 40}V${y - 27}" stroke="#8C867B" stroke-width="1.2" stroke-dasharray="2 3" opacity="${op}"/>` + lotusToAdd('child', own, x, y, op));
     }
     if (!kids.length) continue;
     // where children's lines start: the middle of the couple
@@ -245,13 +266,7 @@ export function drawTree(world, ctx) {
       );
       continue;
     }
-    ties.push(
-      `<g class="add-parents" data-id="${esc(child)}" role="button" tabindex="0" aria-label="Add their parents" opacity="${op}">` +
-        `<title>Parents not added yet. Click to add them</title>` +
-        `<circle cx="${sx}" cy="${sy - 11}" r="11" fill="#F4EFE4" stroke="#8C867B" stroke-width="1.4" stroke-dasharray="3 3"/>` +
-        `<path d="M${sx - 5} ${sy - 11}H${sx + 5}M${sx} ${sy - 16}V${sy - 6}" stroke="#8C867B" stroke-width="1.6" stroke-linecap="round"/>` +
-        `</g>`,
-    );
+    ties.push(lotusToAdd('parent', child, sx, sy, op, true));
   }
 
   const verticals = [];
@@ -295,6 +310,7 @@ export function drawTree(world, ctx) {
   }
   edges.push(...hot);
 
+  const hasParents = new Set(Object.values(S.links).filter((l) => S.unions[l.union]).map((l) => l.child));
   const washes = [];
   const photos = [];
   const ensos = [];
@@ -340,6 +356,8 @@ export function drawTree(world, ctx) {
           `<text class="t-seal" x="${x + 30}" y="${y - 30}">${esc(initial(p))}</text></g>`,
       );
     }
+    // nobody above them yet: a lotus where their parents would be
+    if (!hasParents.has(id)) ties.push(lotusToAdd('parent', id, x, y - R - 6, op < 1 ? FADE : 0.85));
     const folded = ctx.folded?.get(id);
     if (folded)
       ties.push(
@@ -371,7 +389,7 @@ export function drawTree(world, ctx) {
 
 /* ---------------- pan & zoom ---------------- */
 
-export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onEmptyTap, onUnfold, onBud, onView, bounds }) {
+export function makeViewport(svg, world, { onTap, onDoubleTap, onAddFamily, onEmptyTap, onUnfold, onBud, onView, bounds }) {
   const v = { tx: 0, ty: 0, k: 1 };
   // While the tree moves, the ink-brush filters are paused (they are by far the slowest thing to
   // draw, and redrawing them at every step made zooming judder); they come back once it rests.
@@ -617,8 +635,8 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
   });
   const endDrag = (e) => {
     if (drag && !drag.moved && e?.type !== 'pointercancel') {
-      const add = drag.target.closest?.('.add-parents');
-      if (add) onAddParents?.(add.dataset.id);
+      const add = drag.target.closest?.('.add-family');
+      if (add) onAddFamily?.(add.dataset.kind, add.dataset.id);
       const unfold = drag.target.closest?.('.unfold');
       if (unfold) onUnfold?.(unfold.dataset.id);
       const bud = drag.target.closest?.('.bud');
@@ -639,10 +657,10 @@ export function makeViewport(svg, world, { onTap, onDoubleTap, onAddParents, onE
     if (hit) onDoubleTap(hit.dataset.id);
   });
   svg.addEventListener('keydown', (e) => {
-    const add = e.target.closest?.('.add-parents');
+    const add = e.target.closest?.('.add-family');
     if (add && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
-      onAddParents?.(add.dataset.id);
+      onAddFamily?.(add.dataset.kind, add.dataset.id);
     }
     const unfold = e.target.closest?.('.unfold');
     if (unfold && (e.key === 'Enter' || e.key === ' ')) {

@@ -354,6 +354,19 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
+## Done in 0.13.0
+- Layout around you: on each side, from the middle out, parents, then aunts, uncles and cousins, then great-uncles'
+  families and so on. A couple stands with the family of whoever is closer to you, and a partner's family never
+  comes between you and your own. The closeness layout wins unless the other keeps them just as near.
+- Pale lotus (tree.js lotusToAdd) wherever family isn't added yet: above anyone without parents, under a couple
+  without children (not divorced or separated). Click to add. The pink lotus still means hidden ancestors.
+- Clicking someone reopens the details panel if it was closed.
+- General notes (familyNotes) are shared and merged; private notes stay as they were.
+- Your own name for a tree (nameByTree in local settings). The name inside the tree is what files carry; renaming
+  changes it only if you tick the box.
+- More scenery: lotus pond, kolam, cranes, banyan with a swing, village, mist.
+- Fixed: an adopted relative was listed twice in "Also…".
+
 ## Done in 0.12.1
 - Dad's / Mum's side filter (sideView): of the picked person's own generation down, only themself, their partner,
   brothers and sisters, and their children. No nephews, nieces, siblings' partners or grandchildren. Sharing or

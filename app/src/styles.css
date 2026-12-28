@@ -516,11 +516,14 @@ body.has-tamil-kb .panel { padding-bottom: 300px; }
 .side-pills button:hover { color: var(--ink); }
 .side-pills button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 .side-pills button.is-missing { opacity: .45; }
-.add-parents { cursor: pointer; }
-.add-parents:hover circle { stroke: var(--seal); fill: #fff; }
-.add-parents:hover path { stroke: var(--seal); }
-.add-parents:focus-visible { outline: none; }
-.add-parents:focus-visible circle { stroke: var(--seal); stroke-dasharray: none; }
+.add-family { cursor: pointer; }
+.add-family:focus-visible { outline: none; }
+.lotus-hit { fill: transparent; }
+.add-family .petal { fill: #FAEFEA; stroke: #B07F86; stroke-width: 1.5; stroke-linejoin: round; }
+.add-family .petal.front { fill: #F6DDDD; }
+.add-family .sepal { fill: #9AA88E; }
+.add-family:hover .petal, .add-family:focus-visible .petal { fill: #F5DADD; stroke: var(--seal); }
+.add-family:focus-visible .lotus-hit { stroke: var(--seal); stroke-width: 2; }
 
 .age-order { margin-top: 10px; padding: 8px 10px 10px; border: 1px solid var(--line); background: rgb(247 243 235 / .7); }
 .age-order h4 { margin-top: 0; }
@@ -835,3 +838,16 @@ body.easy-see .ink-deco { opacity: .5; } /* fewer distractions for older eyes */
 .ink-boat { left: calc(38% + 230px); bottom: 26px; width: 160px; height: 60px; }
 .ink-hills { left: 0; right: 0; top: 40%; width: 100%; height: 160px; }
 @media (max-width: 900px) { .ink-pine, .ink-boat { display: none; } }
+
+/* more of the ink world behind the tree */
+.ink-pond { left: 18%; bottom: 0; width: 340px; height: 120px; }
+.ink-kolam { left: 250px; top: 46%; width: 170px; height: 170px; }
+.ink-cranes { right: 22%; top: 96px; width: 260px; height: 130px; }
+.ink-banyan { right: 0; top: 30%; width: 250px; height: 270px; }
+.ink-village { left: 300px; bottom: 96px; width: 280px; height: 90px; }
+.ink-mist { left: 0; right: 0; top: 24%; width: 100%; height: 190px; }
+@media (max-width: 900px) { .ink-kolam, .ink-banyan, .ink-village { display: none; } .ink-pond { left: 34%; transform: scale(.7); transform-origin: left bottom; } .ink-cranes { transform: scale(.7); transform-origin: right top; } }
+
+/* notes: the shared one first, then your own */
+.note-box + .note-box { margin-top: 16px; }
+.note-box .fld label b { color: var(--ink); font-size: 13px; }

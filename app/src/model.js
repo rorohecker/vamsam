@@ -2,7 +2,7 @@
 //
 // person: { id, given, middle, family, birthName, nickname, nativeName, gender, born, birthPlace,
 //           living, died, deathPlace, livesIn, placesLived, phone, email, address,
-//           notes (private), callLatin, callTamil (what you call them), hasPhoto }
+//           familyNotes (shared), notes (private), callLatin, callTamil (what you call them), hasPhoto }
 // media:  { id, person, kind: photo | audio, mime, caption, date, added, w, h, secs }
 //          (the bytes are stored apart and fetched when shown: see media.js)
 // union:  { id, partners: [personId, personId?], status, since }   (a couple, or a single parent)

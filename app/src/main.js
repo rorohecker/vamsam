@@ -36,9 +36,9 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl';
 const svg = $('#tree');
 const world = $('#world');
 const viewport = makeViewport(svg, world, {
-  onTap: (id) => select(id),
-  onDoubleTap: (id) => select(id, true),
-  onAddParents: (id) => addRelative('parent', id),
+  onTap: (id) => openDetails(id),
+  onDoubleTap: (id) => openDetails(id, true),
+  onAddFamily: (kind, id) => addRelative(kind, id),
   onEmptyTap: () => clearSide(),
   onUnfold: (id) => toggleFold(id),
   onBud: (union) => openBud(union),
@@ -116,6 +116,16 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   ok.click();
 });
+
+// A tree has the name saved in it, which goes along in every shared file, and it can have your own
+// name for it, kept in this computer's settings: files never carry it, and never change it.
+const nameOf = (t) => (L.nameByTree || {})[t.id] || t.name || 'Family tree';
+function setOwnName(id, name) {
+  const all = { ...(L.nameByTree || {}) };
+  if (name) all[id] = name;
+  else delete all[id];
+  setSetting('nameByTree', all);
+}
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -496,8 +506,8 @@ function renderToolbar() {
   $('#undo').disabled = !canUndo();
   $('#redo').disabled = !canRedo();
   $('#tamil-toggle').checked = L.showTamil !== false;
-  $('#tree-name').textContent = tree.name || 'Family tree';
-  document.title = tree.name ? `${tree.name} — Vamsam` : 'Vamsam';
+  $('#tree-name').textContent = nameOf(tree);
+  document.title = tree.name ? `${nameOf(tree)} — Vamsam` : 'Vamsam';
   document.querySelectorAll('.tab').forEach((t) => {
     const on = t.dataset.view === ui.view;
     t.classList.toggle('is-active', on);
@@ -510,10 +520,10 @@ async function renderWelcome() {
   const trees = await api.listTrees();
   const others = trees.filter((t) => t.id !== tree.id);
   $('#welcome-trees').hidden = !others.length;
-  document.title = tree.name ? `${tree.name} — Vamsam` : 'Vamsam';
-  $('#tree-name').textContent = tree.name || 'Family tree';
+  document.title = tree.name ? `${nameOf(tree)} — Vamsam` : 'Vamsam';
+  $('#tree-name').textContent = nameOf(tree);
   $('#welcome-lede').textContent = tree.id
-    ? `Start “${tree.name}” by adding yourself. Then add parents, siblings, partners and children.`
+    ? `Start “${nameOf(tree)}” by adding yourself. Then add parents, siblings, partners and children.`
     : 'Your family tree grows out from you. Start with yourself, then add parents, siblings, partners and children.';
 }
 
@@ -536,6 +546,12 @@ function renderAll() {
   renderFinder();
   renderToolbar();
   renderBirthdayBadge();
+}
+
+/** Someone was clicked: their details show, also when the panel had been closed. */
+function openDetails(id, center = false) {
+  if (L.panelClosed) setPanelClosed(false);
+  select(id, center);
 }
 
 function select(id, center = false) {
@@ -1037,9 +1053,9 @@ async function importFile(path) {
     if (choice !== 'copy') return;
   }
   const id = await api.importPath(path);
-  if (match) await api.renameTree(id, `${match.name} (from file, ${new Date().toLocaleDateString()})`);
+  if (match) setOwnName(id, `${nameOf(match)} (from file, ${new Date().toLocaleDateString()})`); // to tell the two apart here
   await show(id);
-  if (!tree.newer) toast(`Opened “${tree.name}” · ${plural(Object.keys(S.people).length, 'person', 'people')}`);
+  if (!tree.newer) toast(`Opened “${nameOf(tree)}” · ${plural(Object.keys(S.people).length, 'person', 'people')}`);
 }
 
 function fileFrom(rows) {
@@ -1054,7 +1070,7 @@ function chooseForFile(rows, match) {
   const f = fileFrom(rows);
   d.innerHTML = `
     <form method="dialog">
-      <h2 id="file-title">${esc(f.by)} copy of “${esc(match.name)}”</h2>
+      <h2 id="file-title">${esc(f.by)} copy of “${esc(nameOf(match))}”</h2>
       <p>${esc(f.by === 'This' ? 'This file' : `${f.by.replace(/’s$/, '')}’s file`)}${esc(f.at)} is a copy of a family tree you already have, with ${plural(f.people, 'person', 'people')}.</p>
       <div class="choice-list">
         <button class="choice" value="merge"><b>Review their changes</b><span>See what’s new or different, then choose what to bring into your tree. Recommended.</span></button>
@@ -1084,7 +1100,7 @@ async function pickAndMerge() {
     if (uid !== tree.uid) {
       const other = (await api.listTrees()).find((t) => t.uid === uid);
       if (other && other.id !== tree.id) {
-        const ok = await confirmBox(`That file is a copy of “${other.name}”, not “${tree.name}”. Switch to “${other.name}” and review it there?`, 'Switch and review', false);
+        const ok = await confirmBox(`That file is a copy of “${nameOf(other)}”, not “${nameOf(tree)}”. Switch to “${nameOf(other)}” and review it there?`, 'Switch and review', false);
         if (!ok) return;
         await show(other.id, { ask: false });
       } else if (!(await differentFamily(rows))) return;
@@ -1104,10 +1120,10 @@ async function differentFamily(rows) {
   const same = Object.values(rows.people || {}).filter((p) => ours.has(fullName(p).toLowerCase())).length;
   const { closed } = htmlDialog(`
     <h2>A different family tree</h2>
-    <p class="side-warn" role="alert"><b>Not a copy of this tree.</b> This file started as its own tree, “${esc(theirName)}”, not as a copy of “${esc(tree.name)}”.</p>
+    <p class="side-warn" role="alert"><b>Not a copy of this tree.</b> This file started as its own tree, “${esc(theirName)}”, not as a copy of “${esc(nameOf(tree))}”.</p>
     <div class="share-cols">
       <div><h4>The file</h4><ul><li>“${esc(theirName)}”</li><li>${plural(f.people, 'person', 'people')}</li>${f.by !== 'This' ? `<li>From ${esc(f.by.replace(/’s$/, ''))}</li>` : ''}</ul></div>
-      <div><h4>Open now</h4><ul><li>“${esc(tree.name)}”</li><li>${plural(Object.keys(S.people).length, 'person', 'people')}</li></ul></div>
+      <div><h4>Open now</h4><ul><li>“${esc(nameOf(tree))}”</li><li>${plural(Object.keys(S.people).length, 'person', 'people')}</li></ul></div>
     </div>
     <p class="hint">${
       same
@@ -1396,7 +1412,7 @@ function followsText(t, trees) {
   const main = t.branch && trees.find((x) => x.id === t.branch.main && x.uid === t.uid);
   if (!main) return '';
   const pw = !t.kid ? '' : t.kid === main.kid ? ' · uses the same password' : ' · own password';
-  return ` · follows ${esc(main.name)}${pw}`;
+  return ` · follows ${esc(nameOf(main))}${pw}`;
 }
 
 async function openTrees() {
@@ -1412,8 +1428,8 @@ async function openTrees() {
             .map(
               (t) => `<li class="${t.id === tree.id ? 'is-current' : ''}" data-id="${esc(t.id)}">
             <button class="tree-open" data-t="open">
-              <b>${esc(t.name)}${t.kid ? ' <span title="Family files are locked with a password">🔒</span>' : ''}${t.branch?.side ? `<span class="branch-tag">${sideWord(t.branch.side)}</span>` : ''}</b>
-              <span>${plural(t.people, 'person', 'people')} · changed ${ago(t.updated)}${followsText(t, trees)}${t.id === tree.id ? ' · <em>open now</em>' : ''}</span>
+              <b>${esc(nameOf(t))}${t.kid ? ' <span title="Family files are locked with a password">🔒</span>' : ''}${t.branch?.side ? `<span class="branch-tag">${sideWord(t.branch.side)}</span>` : ''}</b>
+              <span>${plural(t.people, 'person', 'people')} · changed ${ago(t.updated)}${followsText(t, trees)}${nameOf(t) !== t.name ? ` · shared as “${esc(t.name)}”` : ''}${t.id === tree.id ? ' · <em>open now</em>' : ''}</span>
             </button>
             <div class="tree-acts">
               <button class="text-btn" data-t="rename">Rename</button>
@@ -1461,31 +1477,44 @@ async function openTrees() {
       await pickAndImport();
     }
     if (act === 'rename') {
-      const name = await promptBox('Rename tree', 'Name', info.name, 'Rename');
-      if (!name) return;
-      await safely(async () => {
-        await api.renameTree(id, name);
-        if (id === tree.id) tree.name = name;
-        renderToolbar();
-        await draw();
-      });
+      const own = nameOf(info) !== info.name;
+      const res = await formDialog(
+        `<h2>Rename tree</h2>
+         <div class="fld"><label for="own-name">Name on this computer</label><input id="own-name" name="name" value="${esc(nameOf(info))}" autocomplete="off"></div>
+         <p class="hint">Only you see this name. Files you share keep the original name, “${esc(info.name)}”, and opening or merging a file never changes yours.${own ? ' To go back to the original name, clear the box.' : ''}</p>
+         <label class="radio"><input type="checkbox" name="shared"> Change the original name too, for files I share from now on</label>
+         <p class="form-err" role="alert" hidden></p>
+         <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Rename</button></div>`,
+        async (form) => {
+          const name = form.elements.name.value.trim();
+          if (name && form.elements.shared.checked) {
+            await api.renameTree(id, name);
+            if (id === tree.id) tree.name = name;
+            setOwnName(id, '');
+          } else setOwnName(id, name === info.name ? '' : name);
+          return true;
+        },
+      );
+      if (!res) return;
+      renderToolbar();
+      await draw();
     }
     if (act === 'dup') {
       await safely(async () => {
         if (id === tree.id) await flush();
-        const nid = await api.duplicateTree(id, `${info.name} (copy)`);
+        const nid = await api.duplicateTree(id, `${nameOf(info)} (copy)`);
         // you are the same person in the copy
         if (L.selfByTree[id]) {
           L.selfByTree[nid] = L.selfByTree[id];
           setSetting('selfByTree', L.selfByTree);
         }
         await draw();
-        toast(`Made a copy: “${info.name} (copy)”`);
+        toast(`Made a copy: “${nameOf(info)} (copy)”`);
       });
     }
     if (act === 'del') {
       const ok = await confirmBox(
-        `Delete “${info.name}” (${plural(info.people, 'person', 'people')})? It’s moved to Vamsam’s trash folder, not destroyed, but it won’t appear here any more.`,
+        `Delete “${nameOf(info)}” (${plural(info.people, 'person', 'people')})? It’s moved to Vamsam’s trash folder, not destroyed, but it won’t appear here any more.`,
         'Delete tree',
       );
       if (!ok) return;
@@ -1493,6 +1522,7 @@ async function openTrees() {
         const current = id === tree.id;
         if (current) closeTree(); // first, so no save can land in the deleted tree
         await api.trashTree(id);
+        setOwnName(id, '');
         delete L.selfByTree[id];
         setSetting('selfByTree', L.selfByTree);
         if (current) {
@@ -2064,7 +2094,7 @@ function choosePassword({ title = 'Family password', intro, save, ok = 'Save pas
 function enterTreePassword() {
   return formDialog(
     `<h2>Enter the family password</h2>
-     <p class="hint">Family files from “${esc(tree.name)}” are locked with the password you were sent. Type it once to share from this computer.</p>
+     <p class="hint">Family files from “${esc(nameOf(tree))}” are locked with the password you were sent. Type it once to share from this computer.</p>
      ${pwField('Family password', 'pw')}
      <label class="check-line"><input type="checkbox" name="remember" checked> Remember on this computer</label>
      <p class="hint warn form-err" hidden></p>
@@ -2093,7 +2123,7 @@ async function unlockFile(path) {
     `<h2>This family file is locked</h2>
      ${
        otherPw
-         ? `<p class="side-warn" role="note"><b>Different password.</b> This file isn’t locked with the family password of “${esc(tree.name)}”. It may be from another family’s tree, or the password was changed since. Ask whoever sent it for the password that goes with this file.</p>`
+         ? `<p class="side-warn" role="note"><b>Different password.</b> This file isn’t locked with the family password of “${esc(nameOf(tree))}”. It may be from another family’s tree, or the password was changed since. Ask whoever sent it for the password that goes with this file.</p>`
          : ''
      }
      <p class="hint">Enter the family password that was sent to you, by message or in person.</p>
@@ -2141,8 +2171,8 @@ async function openFamilyPassword() {
     ${pw ? `<div class="reveal"><span>${esc(pw)}</span><button class="text-btn" type="button" data-copy>Copy</button></div>` : '<p class="hint">This computer doesn’t remember it.</p>'}
     <p class="hint">${
       lock.owner
-        ? `Used for every family file from “${esc(tree.name)}”.${when}`
-        : `Set by whoever first shared “${esc(tree.name)}” with you. ${pw ? 'You can pass it on to other relatives who have the file: by message or in person, not with the file.' : 'Enter it here once and you can see it and pass it on to other relatives.'} Only they can change it.`
+        ? `Used for every family file from “${esc(nameOf(tree))}”.${when}`
+        : `Set by whoever first shared “${esc(nameOf(tree))}” with you. ${pw ? 'You can pass it on to other relatives who have the file: by message or in person, not with the file.' : 'Enter it here once and you can see it and pass it on to other relatives.'} Only they can change it.`
     }</p>
     <div class="actions spread">
       ${lock.owner ? '<button class="btn" value="change">Change password…</button>' : !pw ? '<button class="btn" value="enter">Enter it…</button>' : '<span></span>'}
@@ -2288,16 +2318,16 @@ async function openBranch() {
   const lock = await api.treeLock().catch(() => ({ set: false }));
   const res = await formDialog(
     `<h2>Copy ${sideWord(x.w)}</h2>
-     <div class="who-box"><b>${esc(label)}</b><span>${plural(x.people.size, 'person', 'people')}, with nephews, nieces and in-laws, from “${esc(tree.name)}”</span></div>
+     <div class="who-box"><b>${esc(label)}</b><span>${plural(x.people.size, 'person', 'people')}, with nephews, nieces and in-laws, from “${esc(nameOf(tree))}”</span></div>
      ${notYoursWarn(x.base)}
      <div class="fld"><label for="branch-name">Name of the new tree</label><input id="branch-name" name="name" value="${esc(`${tree.name} (${sideWord(x.w)})`)}"></div>
      <ul class="branch-notes">
        <li>Changes made in either tree can be brought across, and you review each one first.</li>
-       <li>When you open the copy, it tells you if “${esc(tree.name)}” has new changes for this side.</li>
+       <li>When you open the copy, it tells you if “${esc(nameOf(tree))}” has new changes for this side.</li>
        <li>The other side isn’t copied, and bringing the copy’s changes back never removes anyone from it.</li>
      </ul>
      <label class="check-line"><input type="checkbox" name="own" checked> Give this copy its own family password</label>
-     <p class="fine">${lock.set ? 'Without one, it uses the same password as “' + esc(tree.name) + '”.' : 'Without one, you’ll be asked for a password the first time you share it.'}</p>
+     <p class="fine">${lock.set ? 'Without one, it uses the same password as “' + esc(nameOf(tree)) + '”.' : 'Without one, you’ll be asked for a password the first time you share it.'}</p>
      <p class="hint warn form-err" hidden></p>
      <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Make the copy</button></div>`,
     async (form) => {

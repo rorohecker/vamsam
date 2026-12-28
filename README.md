@@ -28,7 +28,10 @@ That is expected. [INSTALL.md](INSTALL.md) shows how to get past it. Vamsam upda
 | See how two people are related | Top bar: **How is [someone] related to [you]?** Click **you** to compare with someone else. |
 | Show one side | **Dad's side / Mum's side** over the tree. Click someone else to see that side of *their* family, with their partner, brothers, sisters and children (no nephews, nieces or in-laws). Click empty space or press Esc for everyone. |
 | Tidy a big tree | Pick someone, then **Fold away their branch for now**. It's temporary and deletes nobody: click the **+N** under them to show it again. |
-| Hide someone's ancestors | Pick them, then tick **Don't show their ancestors**. A lotus bud stands there instead; click it, or untick the box, to bring them back. Only your computer changes, not the family tree. |
+| Fill in missing family | Click a pale lotus: above someone to add their parents, under a couple to add a child. |
+| Give the tree your own name | Click its name at the top, then **Rename**. Only you see it: files you share keep the original name, and opening or merging a file never changes yours. |
+| Leave a note for everyone | In someone's details, open **Notes** and write in **General notes**. It goes along when you share or merge. **My private notes** never leave your computer. |
+| Hide someone's ancestors | Pick them, then tick **Don't show their ancestors**. A pink lotus stands there instead; click it, or untick the box, to bring them back. Only your computer changes, not the family tree. |
 | Add many people | Pick someone, then **Add several at once** and type a list of names. |
 | Link two people already in the tree | Pick one, then **Connect to someone already in the tree**. Use it when cousins marry, or when two families are joined by more than one marriage. |
 | Move around | Drag the tree, or hold an arrow key. Mouse wheel zooms. The small map in the corner jumps anywhere. |

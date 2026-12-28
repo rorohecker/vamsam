@@ -272,8 +272,9 @@ export function renderPanel(el, id, ctx) {
   </details>
 
   <details open>
-    <summary>Notes <small>${LOCK} private · never shared</small></summary>
-    ${field(id, 'notes', '<span class="sr-only">Notes</span>', { type: 'textarea', placeholder: 'A memory, a recipe, something they always say…' })}
+    <summary>Notes</summary>
+    <div class="note-box">${field(id, 'familyNotes', '<b>General notes</b> · for everyone. Goes along when you share or merge the tree', { type: 'textarea', placeholder: 'A memory, a recipe, something they always say…' })}</div>
+    <div class="note-box">${field(id, 'notes', `<b>My private notes</b> · ${LOCK} never shared`, { type: 'textarea', placeholder: 'Only you see this…' })}</div>
   </details>
 
   ${

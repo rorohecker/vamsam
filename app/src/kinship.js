@@ -383,7 +383,7 @@ export function alsoRelated(self, t) {
     const rr = blood(sp.id, t);
     if (rr) found.push(partnersKin(self, t, sp.id, rr));
   }
-  const said = new Set([`${main.en}|${main.detail || ''}`]);
+  const said = new Set([`${main.en}|${(main.detail || '').replace(/(^| · )by adoption$/, '')}`]);
   return found
     .filter((x) => {
       const s = `${x.en}|${x.detail || ''}`;
