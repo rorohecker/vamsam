@@ -115,22 +115,27 @@ jobs:
     needs: [build, test-app, test-storage]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Publish the release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }} # this job has no checkout for gh to read it from
+          GH_REPO: ${{ github.repository }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: |
+          set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          gh release download "$tag" -p latest.json -O latest.json
-          python3 - <<'PY'
-          import json, sys
-          d = json.load(open("latest.json"))
-          plats = d.get("platforms") or {}
-          missing = [k for k in ("windows-x86_64", "darwin-aarch64", "darwin-x86_64") if k not in plats]
-          if missing:
-              sys.exit("not publishing; latest.json has no " + ", ".join(missing))
-          print("version", d.get("version"))
-          print("platforms", ", ".join(sorted(plats)))
-          PY
+          mkdir up
+          gh release download "$tag" -D up -p latest.json -p '*-setup.exe' -p '*.app.tar.gz'
+          gh release download v0.14.1 -p latest.json -O up/old.json
+          # signed again for copies older than 0.14.1 (why: app/tools/update_files.py)
+          for f in up/*-setup.exe up/*.app.tar.gz; do
+            npx --yes @tauri-apps/cli@^2 signer sign "$f" > /dev/null
+          done
+          python3 app/tools/update_files.py up
+          gh release upload "$tag" up/latest.json up/updates.json --clobber
           gh release edit "$tag" --draft=false --latest

@@ -2,12 +2,12 @@ import {
   S, L, tree, P, openTree, closeTree, loadLocal, setSetting, selfId, setSelf, onStatus, mutate,
   undo, redo, canUndo, canRedo, flush, fullName, yearsLabel, computeSides, auntsUnclesOf, ancestorsOf, descendantsOf,
   partnersOf, newPerson, setAppVersion, parentsOf, childrenOf, siblingsOf, coChildren, shortName,
-  loneParentFixes, applyParentFixes, familySide, sideView, lookup, fatherMother, withRows, ancestorsHiddenBy,
+  loneParentFixes, applyParentFixes, familySide, sideView, lookup, fatherMother, withRows, ancestorsHiddenBy, linksOfUnion, lineTo, cutFamilies, openedBy,
 } from './model.js';
 import { planMerge, applyMerge, joinChoices, tellApart, show as showValue } from './merge.js';
 import { api, isDesktop, filterRows } from './store.js';
 import { computeLayout } from './layout.js';
-import { drawTree, makeViewport, esc, REL, resetNameWidths, INK, SEAL } from './tree.js';
+import { drawTree, makeViewport, esc, REL, resetNameWidths, INK, SEAL, GEN_NAMES } from './tree.js';
 import { renderPanel } from './panel.js';
 import { relate } from './kinship.js';
 import { openAdd } from './add.js';
@@ -26,7 +26,8 @@ const $ = (s) => document.querySelector(s);
 // from: who everyone is compared with (null = you). side: '' | 'dad' | 'mum', a filter on one person's family.
 // sideOf: whose family the side filter shows. Picking someone moves it to them; adding people leaves it
 // where it is, and a tap on empty space (or "Both sides") lets it go.
-const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side: '', sideOf: null };
+// opened: families brought in through an open lotus, [{ union, dir }], until the filter is turned off or changed.
+const ui = { selected: null, view: 'everyone', pos: new Map(), from: null, side: '', sideOf: null, opened: [] };
 /** Who relationships are worked out from: the person picked in "related to", else you. */
 const fromId = () => (ui.from && P(ui.from) ? ui.from : selfId());
 const T = window.__TAURI__;
@@ -43,6 +44,7 @@ const viewport = makeViewport(svg, world, {
   onEmptyTap: () => clearSide(),
   onUnfold: (id) => toggleFold(id),
   onBud: (union) => openBud(union),
+  onBloom: (union, dir) => openBloom(union, dir),
   onView: () => drawMinimap(),
   bounds: () => treeBounds(),
 });
@@ -110,7 +112,8 @@ function promptBox(title, label, value = '', okLabel = 'OK') {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
   const el = e.target;
-  if (!(el instanceof HTMLInputElement) || !['text', 'password', 'search', 'email', 'tel', 'number', 'url'].includes(el.type)) return;
+  if (el instanceof HTMLInputElement && el.type === 'checkbox' && el.closest('dialog form')) return e.preventDefault(); // ticking is Space; Enter must not cancel
+  if (!(el instanceof HTMLInputElement) || !['radio', 'text', 'password', 'search', 'email', 'tel', 'number', 'url'].includes(el.type)) return;
   if (el.getAttribute('aria-expanded') === 'true') return; // a suggestion list handles its own Enter
   const ok = el.closest('dialog form')?.querySelector('button.primary:not([type=button])');
   if (!ok || ok.disabled) return;
@@ -157,6 +160,17 @@ function visibleSet() {
     const { people } = sideView(b, ui.side);
     out = new Set([...out].filter((id) => people.has(id)));
   }
+  // however it is filtered, the line from there to you stays, without everyone else along it
+  const about = ui.side && b ? b : sel;
+  const filtered = !!ui.side || ui.view !== 'everyone';
+  if (about && selfId() && filtered) for (const id of lineTo(selfId(), out, about)) out.add(id);
+  if (!filtered) ui.opened = [];
+  // again until no more come in: one opened family can hang from another opened after it
+  for (let n = -1; n !== out.size; ) {
+    n = out.size;
+    for (const { union, dir } of ui.opened) for (const id of openedBy(out, union, dir)) out.add(id);
+  }
+  ui.blooms = filtered ? cutFamilies(out) : null;
   hideAncestors(out);
   // folded branches: their people stay out of the drawing, counted on a "+N" under who holds them
   ui.foldCounts = new Map();
@@ -264,6 +278,18 @@ function openBud(union) {
   toast(`${names} ancestors are showing again.`);
   renderAll();
 }
+/** An open lotus was clicked: the parents or children the filter left out there show, for now. */
+function openBloom(union, dir) {
+  const left = ui.blooms?.get(union)?.[dir];
+  if (!left?.length) return;
+  for (const id of left) revealPerson(id), revealAncestor(id); // also when folded or put away
+  ui.opened.push({ union, dir });
+  // whoever the lotus belonged to stays where they were on screen
+  const near = dir === 'up' ? linksOfUnion(union).map((l) => l.child) : S.unions[union].partners;
+  ui.hold = near.find((id) => ui.pos.has(id));
+  renderAll();
+  ui.hold = null;
+}
 /** Someone picked who is hidden behind a lotus bud: that bud opens. */
 function revealAncestor(id) {
   let list = budsHere();
@@ -281,13 +307,21 @@ function revealAncestor(id) {
 const sideBase = () =>
   ui.side && P(ui.sideOf) ? ui.sideOf : ui.selected && P(ui.selected) ? ui.selected : selfId();
 
-/** Turns the side filter off (a tap on empty space), framing the whole tree again. */
+/** Turns the side filter off (a tap on empty space). */
 function clearSide() {
   if (!ui.side) return;
+  const who = sideBase();
   ui.side = '';
+  ui.opened = [];
   ui.sideOf = null;
   renderAll();
-  fitSoon();
+  stayWith(who);
+}
+/** A filter was turned off: everyone is back, and the view stays on whoever it was about. */
+function stayWith(id) {
+  const p = ui.pos.get(id);
+  if (p) viewport.centerOn(p.x, p.y);
+  else fitSoon();
 }
 
 /**
@@ -302,7 +336,8 @@ function layoutKey(vis, root) {
     const p = P(id);
     parts.push(id, p.born || '', p.birthOrder || '');
   }
-  for (const u of Object.values(S.unions)) parts.push(u.id, u.partners.join('+'));
+  for (const p of Object.values(S.people)) parts.push(p.gender || ''); // sides go by it, also through people not shown
+  for (const u of Object.values(S.unions)) parts.push(u.id, u.partners.join('+'), u.status || '');
   for (const l of Object.values(S.links)) parts.push(l.child, l.union, l.type);
   return parts.join('|');
 }
@@ -321,7 +356,7 @@ function drawNow() {
   if (before !== ui.pos && before.size) {
     // the tree was re-arranged (someone picked, a filter, an edit): whoever is being looked at
     // stays on the same spot on screen at the same size, instead of the view jumping
-    const a = [ui.selected, ui.anchor, self, ...ui.pos.keys()].find((id) => id && before.has(id) && ui.pos.has(id));
+    const a = [ui.hold, ui.selected, ui.anchor, self, ...ui.pos.keys()].find((id) => id && before.has(id) && ui.pos.has(id));
     if (a) {
       const o = before.get(a);
       const n = ui.pos.get(a);
@@ -334,7 +369,7 @@ function drawNow() {
   const from = fromId();
   const rel = from && ui.selected ? relate(from, ui.selected, from === self) : null;
   const close = closeFamily(ui.selected);
-  drawTree(world, { easy: !!L.easySee, folded: ui.foldCounts, buds: ui.buds, pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
+  drawTree(world, { easy: !!L.easySee, folded: ui.foldCounts, buds: ui.buds, blooms: ui.blooms, pos: ui.pos, selfId: self, selectedId: ui.selected, fromId: from !== self ? from : null, path: rel?.path || [], sides, rel: close });
   renderRelKey(close, (rel?.path || []).length > 1);
   drawMinimap();
   return sides;
@@ -382,6 +417,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
   const kbFor = tamilKeyboardTarget()?.id;
   const samePerson = panelFor === ui.selected;
   panelFor = ui.selected;
+  const wasOn = samePerson && $('#panel').contains(document.activeElement) ? document.activeElement.id : '';
   lookup(() => renderPanel($('#panel'), ui.selected, {
     selfId: selfId(),
     fromId: fromId(),
@@ -436,6 +472,9 @@ function renderPanelNow(sides = computeSides(selfId())) {
     toast,
   }));
   fitPanelText($('#panel'));
+  if (!samePerson) $('#panel').scrollTop = 0; // someone new: start at their name
+  // someone going through the boxes with the keyboard stays on the one they were on
+  if (wasOn && !$('#panel').contains(document.activeElement)) document.getElementById(wasOn)?.focus({ preventScroll: true });
   // the Tamil keyboard stays with its box while the same person is shown, else it closes
   if (kbFor) {
     const box = samePerson && document.getElementById(kbFor);
@@ -606,8 +645,126 @@ function keepClear(id) {
 const mini = $('#minimap');
 const miniC = $('#minimap-c');
 let miniFrame = null;
-const GEN_NAMES = { '-3': 'Great-grandparents', '-2': 'Grandparents', '-1': 'Parents', 0: 'Your generation', 1: 'Children', 2: 'Grandchildren', 3: 'Great-grandchildren' };
+// The lands, roads and towns are slow to draw and don't change while the tree only moves, so they
+// are kept as pictures, wider than the map, and slid along under the frame.
+let miniLayers = null;
+let miniScale = 0; // the scale the map was last drawn at
 const PARCH = '#f3ecdc';
+
+/** The overview map's lands, and its roads and towns, as two pictures (see `miniLayers`). */
+function miniPictures({ pos, sides, s, ox, oy, R, W, H, IN, dpr, big, follow }) {
+  const key = [s, oy, R, W, H, dpr].join();
+  const m = miniLayers;
+  const left = m ? ox - m.ox : 0; // where the kept pictures would start on the map
+  if (m && m.pos === pos && m.sides === sides && m.key === key && left <= IN.l && left + m.wide >= IN.r) return m;
+  // room to slide each way, except while zooming, when the pictures only last one step
+  const spare = follow && miniScale === s ? W : 0;
+  miniScale = s;
+  const wide = W + spare * 2;
+  const picture = () => {
+    const el = document.createElement('canvas');
+    el.width = Math.round(wide * dpr);
+    el.height = Math.round(H * dpr);
+    const x = el.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return [el, x];
+  };
+  const startX = ox + Math.round(spare * dpr) / dpr;
+  const X = (x) => x * s + startX;
+  const Y = (y) => y * s + oy;
+  const kidsOf = new Map(); // union → its children on the map
+  for (const l of Object.values(S.links)) if (pos.has(l.child)) (kidsOf.get(l.union) || kidsOf.set(l.union, []).get(l.union)).push(l.child);
+  const [lands, landsC] = picture();
+  const [roads, roadsC] = picture();
+  let c = landsC;
+  const groups = new Map();
+  for (const [id, p] of pos) {
+    const k = sides.get(id) || 'in';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push([id, p]);
+  }
+  const ties = [];
+  for (const u of Object.values(S.unions)) {
+    const ps = u.partners.filter((p) => pos.has(p));
+    if (ps.length === 2) ties.push([ps[0], ps[1]]);
+    for (const child of kidsOf.get(u.id) || []) for (const p of ps) ties.push([p, child]);
+  }
+  const land = document.createElement('canvas');
+  land.width = lands.width;
+  land.height = lands.height;
+  const lc = land.getContext('2d');
+  lc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const blob = (k, list, r, color) => {
+    lc.fillStyle = color;
+    lc.strokeStyle = color;
+    lc.lineCap = 'round';
+    lc.lineWidth = r * 1.5;
+    lc.beginPath();
+    for (const [a, b2] of ties) {
+      if ((sides.get(a) || 'in') !== k || (sides.get(b2) || 'in') !== k) continue;
+      const pa = pos.get(a), pb = pos.get(b2);
+      lc.moveTo(X(pa.x), Y(pa.y));
+      lc.lineTo(X(pb.x), Y(pb.y));
+    }
+    lc.stroke();
+    lc.beginPath();
+    for (const [, p] of list) lc.moveTo(X(p.x) + r, Y(p.y)), lc.arc(X(p.x), Y(p.y), r, 0, 7);
+    lc.fill();
+  };
+  const LAND = { p: '#6f6432', m: '#2f5f86', c: '#9a4f2a', in: '#8C867B' };
+  for (const k of ['in', 'm', 'p', 'c']) {
+    const list = groups.get(k);
+    if (!list) continue;
+    // one soft fill, then a thin coast ring — enough to read as land without heavy contouring
+    lc.clearRect(0, 0, wide, H);
+    blob(k, list, R, LAND[k]);
+    c.globalAlpha = 0.2;
+    c.drawImage(land, 0, 0, land.width / dpr, land.height / dpr);
+    lc.clearRect(0, 0, wide, H);
+    blob(k, list, R + 1.2, LAND[k]);
+    lc.globalCompositeOperation = 'destination-out';
+    blob(k, list, R - 0.6, '#000');
+    lc.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 0.42;
+    c.drawImage(land, 0, 0, land.width / dpr, land.height / dpr);
+    c.globalAlpha = 1;
+  }
+
+  c = roadsC;
+  // roads: partner ties and a quiet curve down to each child — clearer than the old faint stroke
+  c.lineWidth = big ? 1.1 : 0.95;
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  c.strokeStyle = 'rgba(60,45,25,0.5)';
+  c.beginPath();
+  for (const u of Object.values(S.unions)) {
+    const ps = u.partners.filter((p) => pos.has(p)).map((p) => pos.get(p));
+    const kids = (kidsOf.get(u.id) || []).map((id) => pos.get(id));
+    if (ps.length === 2) c.moveTo(X(ps[0].x), Y(ps[0].y)), c.lineTo(X(ps[1].x), Y(ps[1].y));
+    if (!kids.length || !ps.length) continue;
+    const sx = ps.reduce((a, p) => a + p.x, 0) / ps.length;
+    const sy = ps[0].y;
+    for (const k of kids) {
+      const midY = (Y(sy) + Y(k.y)) / 2;
+      c.moveTo(X(sx), Y(sy));
+      c.bezierCurveTo(X(sx), midY, X(k.x), midY, X(k.x), Y(k.y));
+    }
+  }
+  c.stroke();
+
+  // towns: everyone is a small dot in their side's ink
+  for (const [id, p] of pos) {
+    c.beginPath();
+    c.arc(X(p.x), Y(p.y), big ? 2.2 : 1.8, 0, 7);
+    c.fillStyle = INK[sides.get(id) || 'in'];
+    c.fill();
+    c.strokeStyle = 'rgba(243,236,220,0.7)';
+    c.lineWidth = 0.7;
+    c.stroke();
+  }
+
+  return (miniLayers = { pos, sides, key, ox: startX, wide, lands, roads });
+}
 
 /** Draws the overview map: like a map in a game, the family's sides are lands, generations are rows. */
 function drawMinimap() {
@@ -629,7 +786,7 @@ function drawMinimap() {
   // a family much wider than the screen: the map follows you, showing about two and a half screens
   // around the view in detail, with a bar along the bottom for where that is in the whole family
   const fitS = innerW / (x1 - x0);
-  const followS = innerW / ((vx1 - vx0) * 2.5);
+  const followS = innerW / ((v.width / v.k) * 2.5);
   const follow = fitS < followS * 0.85;
   let s = follow ? followS : fitS;
   const maxH = big ? 320 : 200;
@@ -645,6 +802,7 @@ function drawMinimap() {
   const IN = { l: 12, r: W - 12, t: 24, b: H - 10 - strip };
   let ox = (IN.l + IN.r) / 2 - ((follow ? (vx0 + vx1) / 2 : (x0 + x1) / 2)) * s;
   if (follow) ox = Math.min(IN.l - x0 * s, Math.max(IN.r - x1 * s, ox)); // no empty sea past the family's ends
+  ox = Math.round(ox * dpr) / dpr; // whole pixels, so the kept pictures stay sharp
   const oy = (IN.t + IN.b) / 2 - ((y0 + y1) / 2) * s;
   miniFrame = { s, ox, oy, strip: follow ? { y: IN.b + 4, x0, x1, l: IN.l, r: IN.r } : null };
   const X = (x) => x * s + ox;
@@ -682,58 +840,9 @@ function drawMinimap() {
   const rowsY = [...new Set([...pos.values()].map((p) => Math.round(p.y)))].sort((a, b) => a - b);
   const rowGap = rowsY.length > 1 ? (rowsY[1] - rowsY[0]) * s : 60;
   const R = Math.max(5, Math.min(18, rowGap * 0.42, 95 * s));
-  const groups = new Map();
-  for (const [id, p] of pos) {
-    const k = sides.get(id) || 'in';
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push([id, p]);
-  }
-  const ties = [];
-  for (const u of Object.values(S.unions)) {
-    const ps = u.partners.filter((p) => pos.has(p));
-    if (ps.length === 2) ties.push([ps[0], ps[1]]);
-    for (const l of Object.values(S.links)) if (l.union === u.id && pos.has(l.child)) for (const p of ps) ties.push([p, l.child]);
-  }
-  const land = document.createElement('canvas');
-  land.width = miniC.width;
-  land.height = miniC.height;
-  const lc = land.getContext('2d');
-  lc.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const blob = (k, list, r, color) => {
-    lc.fillStyle = color;
-    lc.strokeStyle = color;
-    lc.lineCap = 'round';
-    lc.lineWidth = r * 1.5;
-    lc.beginPath();
-    for (const [a, b2] of ties) {
-      if ((sides.get(a) || 'in') !== k || (sides.get(b2) || 'in') !== k) continue;
-      const pa = pos.get(a), pb = pos.get(b2);
-      lc.moveTo(X(pa.x), Y(pa.y));
-      lc.lineTo(X(pb.x), Y(pb.y));
-    }
-    lc.stroke();
-    lc.beginPath();
-    for (const [, p] of list) lc.moveTo(X(p.x) + r, Y(p.y)), lc.arc(X(p.x), Y(p.y), r, 0, 7);
-    lc.fill();
-  };
-  const LAND = { p: '#6f6432', m: '#2f5f86', c: '#9a4f2a', in: '#8C867B' };
-  for (const k of ['in', 'm', 'p', 'c']) {
-    const list = groups.get(k);
-    if (!list) continue;
-    // one soft fill, then a thin coast ring — enough to read as land without heavy contouring
-    lc.clearRect(0, 0, W, H);
-    blob(k, list, R, LAND[k]);
-    c.globalAlpha = 0.2;
-    c.drawImage(land, 0, 0, W, H);
-    lc.clearRect(0, 0, W, H);
-    blob(k, list, R + 1.2, LAND[k]);
-    lc.globalCompositeOperation = 'destination-out';
-    blob(k, list, R - 0.6, '#000');
-    lc.globalCompositeOperation = 'source-over';
-    c.globalAlpha = 0.42;
-    c.drawImage(land, 0, 0, W, H);
-    c.globalAlpha = 1;
-  }
+  const layers = miniPictures({ pos, sides, s, ox, oy, R, W, H, IN, dpr, big, follow });
+  const lay = (pic) => c.drawImage(pic, ox - layers.ox, 0, pic.width / dpr, pic.height / dpr);
+  lay(layers.lands);
 
   const taken = []; // places already written on, so later names go elsewhere
   // generations: dotted rows, named from where you stand
@@ -766,37 +875,7 @@ function drawMinimap() {
   });
   c.setLineDash([]);
 
-  // roads: partner ties and a quiet curve down to each child — clearer than the old faint stroke
-  c.lineWidth = big ? 1.1 : 0.95;
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  c.strokeStyle = 'rgba(60,45,25,0.5)';
-  c.beginPath();
-  for (const u of Object.values(S.unions)) {
-    const ps = u.partners.filter((p) => pos.has(p)).map((p) => pos.get(p));
-    const kids = Object.values(S.links).filter((l) => l.union === u.id && pos.has(l.child)).map((l) => pos.get(l.child));
-    if (ps.length === 2) c.moveTo(X(ps[0].x), Y(ps[0].y)), c.lineTo(X(ps[1].x), Y(ps[1].y));
-    if (!kids.length || !ps.length) continue;
-    const sx = ps.reduce((a, p) => a + p.x, 0) / ps.length;
-    const sy = ps[0].y;
-    for (const k of kids) {
-      const midY = (Y(sy) + Y(k.y)) / 2;
-      c.moveTo(X(sx), Y(sy));
-      c.bezierCurveTo(X(sx), midY, X(k.x), midY, X(k.x), Y(k.y));
-    }
-  }
-  c.stroke();
-
-  // towns: everyone is a small dot in their side's ink
-  for (const [id, p] of pos) {
-    c.beginPath();
-    c.arc(X(p.x), Y(p.y), big ? 2.2 : 1.8, 0, 7);
-    c.fillStyle = INK[sides.get(id) || 'in'];
-    c.fill();
-    c.strokeStyle = 'rgba(243,236,220,0.7)';
-    c.lineWidth = 0.7;
-    c.stroke();
-  }
+  lay(layers.roads);
 
   // pins only: you and whoever is picked. Side names stay off the map (the Key covers them).
   const halo = (text, x, y) => {
@@ -949,13 +1028,16 @@ if (mini) {
 
 function centerOnMe() {
   const id = selfId() || ui.selected;
+  if (!id) return;
+  if (!ui.pos.has(id) && [revealPerson(id), revealAncestor(id)].some(Boolean)) renderAll();
   const p = ui.pos.get(id);
   if (p) viewport.centerOn(p.x, p.y, Math.max(viewport.k, 0.8));
+  else toast('You aren’t related to the people showing now. Choose Everyone and Both sides to see yourself.');
 }
 
-/** Waits for the layout to settle, then frames the tree. */
-function fitSoon() {
-  setTimeout(() => viewport.fit(ui.pos, ui.pos.get(selfId()) || ui.pos.get(ui.selected)), 60);
+/** Waits for the layout to settle, then frames the tree (or `who`, when it is too big to read). */
+function fitSoon(who = selfId()) {
+  setTimeout(() => viewport.fit(ui.pos, ui.pos.get(who) || ui.pos.get(ui.selected)), 60);
 }
 
 /* ---------------- opening trees ---------------- */
@@ -995,9 +1077,15 @@ async function show(id, { ask = true } = {}) {
     if (!tree.id) renderAll();
     return;
   }
-  await openTree(id);
+  $('#shell').inert = true; // nothing typed while it opens could be kept
+  try {
+    await openTree(id);
+  } finally {
+    $('#shell').inert = false;
+  }
   ui.selected = selfId();
   ui.view = 'everyone';
+  ui.opened = [];
   ui.from = null; // a person from the last tree means nothing here
   ui.side = '';
   ui.sideOf = null;
@@ -1086,6 +1174,7 @@ async function importFile(path) {
     const choice = await chooseForFile(rows, match);
     if (choice === 'merge') {
       if (tree.id !== match.id) await show(match.id, { ask: false });
+      if (tree.id !== match.id) return; // it stayed closed (damaged): never merge into another tree
       return reviewMerge(rows, path);
     }
     if (choice !== 'copy') return;
@@ -1142,6 +1231,7 @@ async function pickAndMerge() {
         const ok = await confirmBox(`That file is a copy of “${nameOf(other)}”, not “${nameOf(tree)}”. Switch to “${nameOf(other)}” and review it there?`, 'Switch and review', false);
         if (!ok) return;
         await show(other.id, { ask: false });
+        if (tree.id !== other.id) return;
       } else if (!(await differentFamily(rows))) return;
     }
     await reviewMerge(rows, file);
@@ -1432,8 +1522,10 @@ async function reviewMerge(rows, source, opts = {}) {
   await safely(async () => {
     if (!(await flush())) throw new Error('Your own changes couldn’t be saved yet, so nothing was merged.');
     await api.saveVersion('before-merge'); // a whole-tree copy to go back to
+    // the photos and recordings themselves first: if that fails, nothing was merged
+    const media = plan.items.filter((i) => i.on && i.table === 'media' && i.kind === 'add').map((i) => i.id);
+    if (media.length) await api.copyMedia(source, media);
     const done = mutate(() => applyMerge(plan));
-    if (done.mediaIds?.length) await api.copyMedia(source, done.mediaIds); // the photos/recordings themselves
     await flush();
     if (!opts.local) await api.adoptFileLock(source).catch(() => {}); // a newer family password travels with the file
     renderAll();
@@ -1937,6 +2029,7 @@ async function installUpdate(statusEl, quiet = false) {
   // (also during the download), and never under an open dialog when it started by itself.
   if (quiet) while (document.querySelector('dialog[open]')) await new Promise((r) => setTimeout(r, 1000));
   if (!(await flush())) throw new Error('your last changes couldn’t be saved, so the update waits');
+  await u.install(); // on Windows this closes Vamsam, and the installer starts the new one
   // On a Mac, Tauri's own relaunch uses `open -n` while this copy is still running, and the
   // Dock then shows a second Vamsam. Our restart waits until this one has exited. Do not fall
   // through to process.relaunch on a Mac: a rejected invoke often just means the process is
@@ -2012,12 +2105,17 @@ function autoCheckSoon() {
     try {
       const u = await checkForUpdate();
       if (!u) return;
+      // Tried already and still not on it: don't restart over and over, only say it's there.
+      const tried = L.updateTried;
+      if (tried?.v === u.version && Date.now() - tried.at < 24 * 3600e3) throw new Error('the last try didn’t take');
       // never in the middle of something (a file being reviewed, a password being typed):
       // wait until no dialog is open
       while (document.querySelector('dialog[open]')) await new Promise((r) => setTimeout(r, 3000));
       const note = $('#toast');
       toast(`Updating Vamsam to ${u.version}… It will restart by itself in a moment.`);
       clearTimeout(toastTimer); // stays up until the restart
+      L.updateTried = { v: u.version, at: Date.now() };
+      await saveLocal(true);
       await installUpdate(note, true);
     } catch (e) {
       console.warn('update failed', e); // offline is normal; say nothing
@@ -2031,9 +2129,14 @@ function autoCheckSoon() {
 /** Written into every file: who made it and with which version, for the person who opens it. */
 const stamp = () => ({ by: selfId() ? fullName(P(selfId())) : '', at: Date.now(), app: appVersion });
 
+/** Before anything that copies the tree: a copy without the last changes must not pass for a good one. */
+async function saveFirst() {
+  if (!(await flush())) throw new Error('your last changes couldn’t be saved yet, so no copy was made');
+}
+
 async function exportBackup() {
   await safely(async () => {
-    await flush();
+    await saveFirst();
     const path = await api.exportTree(false, tree.name, stamp());
     if (path) toast('Backup file saved, including your private notes');
   });
@@ -2355,7 +2458,7 @@ async function openShare() {
       const x = chosen();
       await safely(async () => {
         if (!(await ensureShareLock())) return;
-        await flush();
+        await saveFirst();
         const name = `${tree.name}${x ? ` - ${sideWord(x.w)}` : ''} - ${media ? 'with photos' : 'for family'}`;
         const path = await api.exportTree(true, name, stamp(), media, x ? x.people : null);
         if (path) toast(media ? 'Family file with photos & recordings saved, locked with the family password.' : 'Family file saved, locked with the family password. Send the password separately.');
@@ -2406,7 +2509,7 @@ async function openBranch() {
     if (!password) return;
   }
   await safely(async () => {
-    await flush();
+    await saveFirst();
     const branch = { main: tree.id, of: x.base, side: x.w, label };
     const nid = await api.branchTree(res.name, x.people, branch, password);
     if (L.selfByTree[tree.id]) {
@@ -2607,7 +2710,7 @@ async function autoBackup(now = false) {
   if (!now && Date.now() - last < 20 * 3600e3) return null;
   backingUp = true;
   try {
-    await flush();
+    await saveFirst();
     const path = await api.backupToFolder(b.dir, tree.name || 'Family tree', localDay(), 10);
     setSetting('backup', { ...b, at: { ...(b.at || {}), [tree.id]: Date.now() }, failed: null });
     return path;
@@ -2900,8 +3003,15 @@ function makeCombo(input, listEl, { relTo, current, onPick, onEmpty, after, skip
       onPick(h.p.id);
     }
   };
+  let leaving = 0;
   input.addEventListener('focus', () => {
     input.select();
+    if (leaving) {
+      // clicked back in straight away: the tidying up must not empty or close it
+      clearTimeout(leaving);
+      leaving = 0;
+      return draw();
+    }
     hits = find('');
     active = Math.max(0, hits.findIndex((h) => h.p.id === current()));
     draw();
@@ -2927,17 +3037,20 @@ function makeCombo(input, listEl, { relTo, current, onPick, onEmpty, after, skip
         onEmpty();
       } else pick(active);
     } else if (e.key === 'Escape') {
+      e.stopPropagation(); // only this list closes; the filter and who is picked stay
       close();
       input.blur();
     }
   });
-  input.addEventListener('blur', () =>
-    setTimeout(() => {
+  input.addEventListener('blur', () => {
+    clearTimeout(leaving);
+    leaving = setTimeout(() => {
+      leaving = 0;
       close();
       if (!input.value.trim() && onEmpty) onEmpty();
       after?.();
-    }, 150),
-  );
+    }, 150);
+  });
   listEl.addEventListener('mousedown', (e) => {
     const li = e.target.closest('[data-id]');
     if (!li) return;
@@ -2973,12 +3086,15 @@ makeCombo(peopleSearch, $('#people-search-list'), {
 $('#side-pills').addEventListener('click', (e) => {
   const b = e.target.closest('[data-side]');
   if (!b) return;
+  if (b.dataset.side === ui.side) return;
+  if (!b.dataset.side) return clearSide();
   // pin the filter to whoever it is for now (kept if it was already on)
   ui.sideOf = b.dataset.side ? sideBase() : null;
   ui.side = b.dataset.side;
+  ui.opened = [];
   renderAll();
   // frame whoever remains so elders aren't tucked under the filter buttons
-  fitSoon();
+  fitSoon(sideBase());
   sideMissing();
 });
 
@@ -3048,6 +3164,7 @@ async function addRelative(kind, personId) {
   const nid = await openAdd($('#add-dialog'), kind, personId);
   if (nid === 'existing') return connectPeople(personId, kind);
   if (nid) {
+    revealPerson(nid);
     revealAncestor(nid);
     ui.selected = nid;
     renderAll();
@@ -3090,6 +3207,7 @@ function stepHistory(fn) {
   if (!fn()) return;
   const back = Object.keys(S.people).find((id) => !before.has(id));
   if (back) {
+    revealPerson(back);
     revealAncestor(back);
     ui.selected = back;
   }
@@ -3149,6 +3267,7 @@ $('#panel-open').addEventListener('click', () => setPanelClosed(false));
 $('#bday-btn').addEventListener('click', openBirthdays);
 document.querySelectorAll('.tab').forEach((t) =>
   t.addEventListener('click', () => {
+    if (ui.view !== t.dataset.view) ui.opened = [];
     ui.view = t.dataset.view;
     renderAll();
   }),
@@ -3191,6 +3310,7 @@ document.addEventListener('click', (e) => {
 });
 menu.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    e.stopPropagation();
     closeMenu();
     menuBtn.focus();
   }
@@ -3271,6 +3391,8 @@ document.addEventListener('keydown', (e) => {
         held.add(k);
         steer();
       }
+    } else if (k === 'escape' && !menu.hidden) {
+      closeMenu();
     } else if (k === 'escape' && ui.side) {
       // like a tap on empty space: the Dad's/Mum's side filter goes
       e.preventDefault();

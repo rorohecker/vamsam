@@ -320,6 +320,11 @@ export function relate(self, t, own = true) {
         }
       }
     }
+    if (!out) {
+      // linked as a stepchild or step-parent, without a marriage in the tree that explains it
+      if (parentsOf(self).some((x) => x.id === t && x.type === 'step')) out = { en: pick(t, 'Stepfather', 'Stepmother', 'Step-parent'), ta: null, detail: '' };
+      else if (childrenOf(self).some((x) => x.id === t && x.type === 'step')) out = { en: pick(t, 'Stepson', 'Stepdaughter', 'Stepchild'), ta: null, detail: '' };
+    }
     if (!out) out = { en: path.length ? 'Related by marriage' : 'Not connected yet', ta: null, detail: path.length > 1 ? chainWords(path) : '' };
   }
   if (own && (p.callLatin || p.callTamil)) out.ta = T(p.callLatin || out.ta?.latin || '', p.callTamil || '');

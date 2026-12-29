@@ -77,7 +77,8 @@ const desktop = {
   async loadAll() {
     return parseRows(await inv('load_all'));
   },
-  saveChanges: (changes) => (changes.length ? inv('save_changes', { changes }) : Promise.resolve()),
+  /** `treeId`: the tree they belong to; refused if another one is open by now. */
+  saveChanges: (changes, treeId = null) => (changes.length ? inv('save_changes', { changes, tree: treeId }) : Promise.resolve()),
   /** `only`: ids of the people to include (one side of the family). Family files are locked. */
   async exportTree(share, suggested, stamp = null, media = false, only = null) {
     let path = await T.dialog.save({ defaultPath: `${suggested}.vamsam`, filters: FILTERS });
@@ -271,8 +272,9 @@ const web = {
     for (const t of ROW_TABLES) for (const [id, v] of Object.entries(rows[t] || {})) if (!v || (t !== 'photos' && typeof v !== 'object')) delete rows[t][id];
     return rows;
   },
-  async saveChanges(changes) {
+  async saveChanges(changes, treeId = null) {
     if (!changes.length) return;
+    if (treeId && treeId !== webCur) throw new Error('Another family tree is open.');
     const w = readAll();
     const t = w.trees[webCur];
     for (const c of changes) {

@@ -151,9 +151,12 @@ fn load_all(app: State<App>) -> Res<HashMap<String, Vec<(String, String)>>> {
 }
 
 #[tauri::command]
-fn save_changes(app: State<App>, changes: Vec<Change>) -> Res<()> {
+fn save_changes(app: State<App>, changes: Vec<Change>, tree: Option<String>) -> Res<()> {
     let mut guard = app.cur.lock().map_err(e)?;
     let c = guard.as_mut().ok_or("No family tree is open.")?;
+    if tree.is_some_and(|t| t != c.id) {
+        return Err("Another family tree is open.".into());
+    }
     let tx = c.conn.transaction().map_err(e)?;
     let ts = now_ms();
     for ch in &changes {

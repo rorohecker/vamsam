@@ -54,7 +54,8 @@ The **Installers** workflow runs both and publishes a release only if they pass.
 
 ## Releasing an update
 
-Installed apps check `releases/latest/download/latest.json` on GitHub (⋯ → About & updates, and
+Installed apps check `releases/latest/download/updates.json` on GitHub (before 0.15.0: `latest.json`,
+which always says 0.14.1, see `tools/update_files.py`) (⋯ → About & updates, and
 quietly at start-up). To ship a new version:
 
 1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and commit.

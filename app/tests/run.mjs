@@ -13,7 +13,7 @@ if (inNode) {
 const m = await import('../src/model.js');
 const { relate, alsoRelated } = await import('../src/kinship.js');
 const { planMerge, applyMerge, joinChoices } = await import('../src/merge.js');
-const { computeLayout } = await import('../src/layout.js');
+const { computeLayout, lanes } = await import('../src/layout.js');
 const { api, parseRows, filterRows } = await import('../src/store.js');
 const { extent, fitPaper } = inNode ? {} : await import('../src/poster.js');
 const { S, tree, removed, newPerson, newUnion, newLink } = m;
@@ -230,6 +230,53 @@ test('A removal in their copy is offered for that person only', () => {
   eq(Object.keys(S.people), [b]);
 });
 
+test('Only people whose own family line starts with them get a lotus for parents', () => {
+  const f = family();
+  const wants = (id) => m.wantsParents(id, m.computeSides(f.me), f.me);
+  ok(wants(f.ddad) && wants(f.dmum), 'the oldest couple');
+  ok(!wants(f.dad) && !wants(f.dadOlderWife) && !wants(f.wife), 'has parents, or married in');
+  // a grandfather's parents are added: his wife is the one who married in now
+  couple(man('GG'), woman('GGw'), [f.ddad]);
+  ok(!wants(f.dmum) && !wants(f.ddad), 'a grandmother who married in');
+  clear();
+  const me = man('Me');
+  couple(me, woman('W'));
+  ok(m.wantsParents(me, m.computeSides(me), me), 'you, always');
+});
+
+test('Filters keep the line to you, without the others along it', () => {
+  const f = family();
+  const line = (shown, base) => m.lineTo(f.me, new Set(shown), base).sort();
+  const viaDad = (x) => [f.me, f.dad, x].sort();
+  // an uncle's descendants: up through one grandparent, no aunts, wives or brothers
+  const up = line([f.dadOlder, f.dadOlderWife, f.cousin], f.dadOlder);
+  eq(up.length, 4);
+  ok([f.me, f.dad, f.dadOlder].every((x) => up.includes(x)) && (up.includes(f.ddad) || up.includes(f.dmum)));
+  eq(line([f.ddad], f.ddad), viaDad(f.ddad), 'a grandfather alone');
+  eq(line([f.me, f.dad, f.ddad], f.ddad), [], 'already joined');
+  eq(line([f.ddad, f.me], f.ddad), viaDad(f.ddad), 'both shown, but nothing between them');
+  eq(line([man('Stranger')], Object.keys(S.people).at(-1)), [], 'not related');
+});
+
+test('A filter knows whose parents and children it left out', () => {
+  const f = family();
+  const of = (id) => Object.values(S.unions).find((u) => u.partners.includes(id)).id;
+  const cut = m.cutFamilies(new Set([f.me, f.dad, f.ddad]));
+  const got = (id, dir) => (cut.get(of(id))?.[dir] || []).slice().sort();
+  eq(got(f.dad, 'up'), [f.mum]);
+  eq(got(f.dad, 'down'), [f.bro, f.sis].sort());
+  eq(got(f.ddad, 'down'), [f.dadOlder, f.dadSis, f.dadYounger].sort());
+  eq(got(f.me, 'down'), [f.son, f.daughter].sort());
+  ok(!cut.has(of(f.mumBro)), 'nobody there is shown');
+  eq(m.cutFamilies(new Set(Object.keys(S.people))).size, 0, 'everyone shown');
+  const open = (shown, id, dir) => m.openedBy(new Set(shown), of(id), dir).sort();
+  eq(open([f.me, f.dad], f.dad, 'down'), [f.bro, f.me, f.wife, f.sis].sort(), 'that generation, with wives and husbands');
+  eq(open([f.ddad, f.dad], f.ddad, 'down'), [f.dadOlder, f.dadOlderWife, f.dad, f.mum, f.dadSis, f.dadSisHusband, f.dadYounger].sort());
+  eq(open([f.me], f.dad, 'up'), [f.dad, f.mum].sort());
+  eq(open([f.dad, f.bro, f.me, f.sis], f.dad, 'down'), [f.bro, f.me, f.wife, f.sis].sort(), 'their wives and husbands stay');
+  eq(open([f.mumBro], f.dad, 'down'), [], 'nobody there is shown');
+});
+
 /* ---------------- layout ---------------- */
 
 test('Nobody overlaps, and children are below their parents', () => {
@@ -254,6 +301,114 @@ test('Nobody overlaps, and children are below their parents', () => {
     for (let j = i + 1; j < all.length; j++) if (Math.abs(all[i].y - all[j].y) < 60 && Math.abs(all[i].x - all[j].x) < 66) throw new Error('two circles overlap');
   for (const l of Object.values(S.links)) for (const p of S.unions[l.union].partners) ok(pos.get(l.child).y > pos.get(p).y, 'child below parent');
   ok(Date.now() - t0 < 10000, 'in good time');
+});
+
+test('Families whose lines could cross are put in the order where they don’t', () => {
+  clear();
+  // three couples whose children marry one another in turn, added in an unhelpful order
+  const kids = ['A', 'B', 'C'].map((n) => {
+    const [x, y] = [man(`${n}1`), woman(`${n}2`)];
+    couple(man(n), woman(n), [x, y]);
+    return [x, y];
+  });
+  couple(kids[2][0], kids[0][1], [man('P')]);
+  couple(kids[0][0], kids[1][1], [man('Q')]);
+  const pos = m.lookup(() => computeLayout(new Set(Object.keys(S.people)), kids[0][0]));
+  const lines = Object.values(S.links).map((l) => [S.unions[l.union].partners.reduce((n, p) => n + pos.get(p).x / 2, 0), pos.get(l.child).x, pos.get(l.child).y]);
+  for (const a of lines) for (const b of lines) ok(a[2] !== b[2] || (a[0] - b[0]) * (a[1] - b[1]) > -1, 'no lines cross');
+});
+
+test('Branches that overlap in a row run on different levels', () => {
+  const at = lanes([{ id: 'a', sx: 0, kids: [-100, 300] }, { id: 'b', sx: 200, kids: [100, 400] }, { id: 'c', sx: 900, kids: [800, 1000] }]);
+  ok(at.get('a') !== at.get('b'));
+  eq(at.get('c'), 0, 'one on its own stays nearest the children');
+});
+
+test('Two grandparents’ families that married into each other still draw', () => {
+  clear();
+  const [me, dad, mum, a, b, x, y] = [man('Me'), man('Dad'), woman('Mum'), man('A'), man('B'), woman('X'), woman('Y')];
+  couple(dad, mum, [me]);
+  newLink(dad, newUnion([a]));
+  newLink(mum, newUnion([b]));
+  couple(a, x);
+  couple(b, y);
+  for (const pair of [[x, b], [y, a]]) {
+    const u = newUnion([]);
+    pair.forEach((k) => newLink(k, u));
+  }
+  const pos = m.lookup(() => computeLayout(new Set(Object.keys(S.people)), me));
+  eq(pos.size, 7);
+});
+
+test('A couple that can’t share a row doesn’t part the others', () => {
+  clear();
+  const [gp, uncle, sis, niece] = [man('G'), man('U'), woman('S'), woman('N')];
+  couple(gp, woman('GW'), [uncle, sis]);
+  couple(sis, man('SH'), [niece]);
+  couple(uncle, niece);
+  const [old, son, wife, girl] = [man('O'), man('Son'), woman('W'), woman('Girl')];
+  couple(old, woman('OW'), [son]);
+  couple(son, wife);
+  newLink(girl, newUnion([wife]));
+  couple(old, girl);
+  const pos = m.lookup(() => computeLayout(new Set(Object.keys(S.people)), uncle));
+  eq(pos.get(uncle).y, pos.get(niece).y);
+});
+
+test('Merged details keep the time they were edited; undo keeps the times of others', async () => {
+  clear();
+  await m.openTree(await api.createTree('Times'));
+  let p;
+  m.mutate(() => (p = man('A')));
+  await m.flush();
+  const theirs = copy();
+  const at = Date.now() + 1;
+  await new Promise((r) => setTimeout(r, 20));
+  theirs.people[p].phone = 'new';
+  theirs.people[p]._ft.phone = at;
+  m.mutate(() => applyMerge(planMerge(theirs)));
+  await m.flush();
+  eq([S.people[p].phone, S.people[p]._ft.phone], ['new', at]);
+  m.mutate((s) => (s.people[p].email = 'x'));
+  m.mutate((s) => (s.people[p].livesIn = 'y'));
+  await m.flush();
+  m.undo();
+  await m.flush();
+  ok(S.people[p]._ft.email, 'the other detail keeps its time');
+  m.closeTree();
+});
+
+test('Changes made while another tree opens never land in it', async () => {
+  clear();
+  const [one, two] = [await api.createTree('One'), await api.createTree('Two')];
+  await m.openTree(one);
+  let p;
+  m.mutate(() => (p = man('Kept')));
+  const real = api.openTree;
+  api.openTree = async (id) => (await new Promise((r) => setTimeout(r, 30)), real(id));
+  let refused = false;
+  try {
+    const opening = m.openTree(two);
+    await new Promise((r) => setTimeout(r, 15));
+    try {
+      m.mutate((s) => (s.people[p].phone = '1'));
+    } catch {
+      refused = true;
+    }
+    await opening;
+  } finally {
+    api.openTree = real;
+  }
+  ok(refused);
+  eq(Object.keys(S.people).length, 0, 'the new tree is untouched');
+  m.closeTree();
+});
+
+test('A step link on its own is a stepchild and a step-parent', () => {
+  clear();
+  const [a, b] = [man('A'), man('B')];
+  newLink(b, newUnion([a]), 'step');
+  eq([relate(a, b).en, relate(b, a).en], ['Stepson', 'Stepfather']);
 });
 
 /* ---------------- saving ---------------- */

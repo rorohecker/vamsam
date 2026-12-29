@@ -121,7 +121,7 @@ const PAGES = [
       <ol>
         <li><b>Vamsam saves by itself</b> every time you change something. At the top it says <b>Saved on this computer</b>.</li>
         <li><b>Made a mistake?</b> Press the curved arrow ↶ at the top (or ${MOD} + Z). Press it again to go further back.</li>
-        <li><b>Saved versions:</b> Vamsam also keeps 3 full copies of your tree. Find them in <b>⋯ → Saved versions</b> and press <b>Restore</b> to go back to one.</li>
+        <li><b>Saved versions:</b> Vamsam also keeps full copies of your tree from earlier. Find them in <b>⋯ → Saved versions</b> and press <b>Restore</b> to go back to one.</li>
         <li><b>A spare copy:</b> <b>⋯ → Save a backup file</b> makes one file you can keep on a USB stick, in case this computer is lost.</li>
       </ol>`,
     show: '#undo',
@@ -134,7 +134,8 @@ const PAGES = [
         <li><b>Search anyone</b> (top left of the tree): type a name, a place or a word like “aunt”, then press Return${IS_MAC ? '' : ' (Enter)'}.</li>
         <li><b>Dad’s side / Mum’s side</b> shows only that half of the family of whoever is picked, with their partner, brothers, sisters and children. Pick someone else to see theirs.</li>
         <li><b>Ancestors</b> (at the top) shows only the people before them, <b>Descendants</b> only the people after them. <b>Everyone</b> shows the whole tree again.</li>
-        <li><b>To see everyone again</b>, ${CLICK.split(' (')[0]} an empty part of the paper or press <b>Esc</b>.</li>
+        <li>Whichever you use, <b>the line that joins them to you</b> stays, without the brothers, sisters, husbands and wives along the way. An <b>open lotus</b> marks parents or children left out: click it to show them until you change the filter.</li>
+        <li><b>To see everyone again</b>, ${CLICK.split(' (')[0]} an empty part of the paper or press <b>Esc</b> to turn off Dad’s or Mum’s side, and pick <b>Everyone</b> at the top.</li>
         <li>The box at the top, <b>How is … related to you?</b>, tells you what you call anyone, in English and Tamil.</li>
       </ol>`,
     show: '#side-pills',

@@ -1,12 +1,54 @@
 // Places people in rows by generation: couples side by side, children under their parents.
-// Ordering uses a few barycenter passes; spacing is then relaxed so nothing overlaps.
+// The order along each row weighs several things at once (see `pairCost`): lines that cross, brothers
+// and sisters kept together, age, closeness to you, and short lines. Then every row is spaced exactly
+// (see `place`): each person as near as can be to their parents and children without overlapping.
 
 import { S, P, parentsOf, parentLinks, childrenOf, partnersOf, linksOfUnion, unionsOf, birthYear, computeSides, ancestorsOf, siblingsOf, oldestFirst, descendantsOf, coChildren as siblingsLinked } from './model.js';
 
 export const NODE_GAP = 128; // between partners
-export const BLOCK_GAP = 150; // between couples/singles
-export const GEN_GAP = 210; // between generations
-export const FAMILY_GAP = 70; // extra space between brothers & sisters of different families
+export const BLOCK_GAP = 140; // between brothers and sisters (and their couples)
+export const GEN_GAP = 210; // between generations, at least
+export const COUSIN_GAP = 36; // extra space between cousins' families
+export const FAMILY_GAP = 76; // extra space between families that aren't related
+export const LANE = 17; // between the levels that branches over one row run on
+const LANES_FREE = 3; // levels that fit in GEN_GAP; more push the generations apart
+export const MAX_LANES = 10;
+
+/**
+ * Which level each family's branch over a row of children runs on, 0 nearest the children. Branches
+ * that overlap never share one, and of two that do, the one that needs fewer jumps goes on top.
+ * spans: [{ id, sx: where the parents' line comes down, kids: [x] }]. Returns Map id -> level.
+ */
+export function lanes(spans) {
+  const list = spans.map((s) => ({ ...s, a: Math.min(s.sx, ...s.kids), b: Math.max(s.sx, ...s.kids) })).sort((p, q) => p.a - q.a || p.b - q.b);
+  const level = new Map();
+  const inside = (x, s) => x > s.a + 2 && x < s.b - 2;
+  // lines crossed when p runs above q: p's children's lines through q's branch, q's parents' through p's
+  const jumps = (p, q) => p.kids.filter((x) => inside(x, q)).length + (inside(q.sx, p) ? 1 : 0);
+  const meet = (p, q) => p.a < q.b + 16 && q.a < p.b + 16;
+  for (let i = 0; i < list.length; ) {
+    // a stretch of branches that overlap one another
+    let end = list[i].b;
+    let j = i + 1;
+    while (j < list.length && list[j].a < end + 16) end = Math.max(end, list[j++].b);
+    const part = list.slice(i, j); // lowest first
+    for (let pass = 0; pass < 6; pass++) {
+      let better = false;
+      for (let k = 0; k + 1 < part.length; k++) {
+        const [p, q] = [part[k], part[k + 1]];
+        if (meet(p, q) && jumps(p, q) < jumps(q, p)) (part[k] = q), (part[k + 1] = p), (better = true);
+      }
+      if (!better) break;
+    }
+    part.forEach((p, k) => {
+      let n = 0;
+      for (let m = 0; m < k; m++) if (meet(p, part[m])) n = Math.max(n, level.get(part[m].id) + 1);
+      level.set(p.id, Math.min(n, MAX_LANES - 1));
+    });
+    i = j;
+  }
+  return level;
+}
 
 function arrange(comp, order) {
   if (comp.length === 1) return comp;
@@ -21,6 +63,15 @@ function arrange(comp, order) {
   // Someone with several partners sits in the middle: earlier/ended unions on the left.
   const inComp = new Set(comp);
   const degree = (id) => partnersOf(id).filter((x) => inComp.has(x.id)).length;
+  // a chain (someone's wife who also married someone else, and so on): walked from one end to the other
+  if (comp.length > 3 && comp.every((id) => degree(id) <= 2) && comp.some((id) => degree(id) === 1)) {
+    const chain = [comp.filter((id) => degree(id) === 1).sort((a, b) => order.get(a) - order.get(b))[0]];
+    for (let next = chain[0]; next; ) {
+      next = partnersOf(next).map((x) => x.id).find((id) => inComp.has(id) && !chain.includes(id));
+      if (next) chain.push(next);
+    }
+    if (chain.length === comp.length) return chain;
+  }
   const center = [...comp].sort((a, b) => degree(b) - degree(a))[0];
   const others = partnersOf(center)
     .filter((x) => inComp.has(x.id))
@@ -33,16 +84,16 @@ function arrange(comp, order) {
 }
 
 /** visible: Set of ids. Returns Map id -> {x, y, gen}.
- *  Two candidates are built, one ordered by closeness to the root (you) and one purely to keep lines
- *  from crossing. The one that keeps your aunts, uncles and cousins together beside your parents and
- *  you wins; when both do equally well, the one with fewer crossing lines. */
+ *  Two arrangements are built, one ordered by closeness to the root (you) and one only by what makes
+ *  the clearest drawing, and the better one overall wins. What counts most is that your aunts, uncles
+ *  and cousins stand together beside your parents and you; then crossing lines, long lines and width. */
 export function computeLayout(visible, rootId) {
   const a = build(visible, rootId, true);
-  if (!a.cross) return a.pos;
-  const b = build(visible, rootId, false);
   const sa = strangersBetween(a.pos, rootId);
-  const sb = strangersBetween(b.pos, rootId);
-  return sb < sa || (sb === sa && b.cross < a.cross) ? b.pos : a.pos;
+  if (!a.cross && !sa) return a.pos;
+  const b = build(visible, rootId, false);
+  const cost = (r, strangers) => 5 * strangers + r.cross + r.length / 1500 + r.width / 3000;
+  return cost(b, strangersBetween(b.pos, rootId)) < cost(a, sa) ? b.pos : a.pos;
 }
 
 /** How many other people stand between your parents and their brothers & sisters, and you and your cousins. */
@@ -94,7 +145,7 @@ function branches(id) {
 export function build(visible, rootId, byCloseness) {
   const pos = new Map();
   const list = [...visible];
-  if (!list.length) return { pos, cross: 0 };
+  if (!list.length) return { pos, cross: 0, length: 0, width: 0 };
 
   // brothers and sisters whose parents aren't drawn: not in the tree, or hidden (a side filter, a
   // lotus bud). They belong in one row, side by side
@@ -151,21 +202,44 @@ export function build(visible, rootId, byCloseness) {
   // couple shares the lower partner's row.
   const kidLinks = Object.values(S.links).flatMap((l) => (visible.has(l.child) ? (S.unions[l.union]?.partners || []).filter((p) => visible.has(p)).map((p) => [p, l.child]) : []));
   const couples = Object.values(S.unions).map((u) => u.partners.filter((p) => visible.has(p))).filter((ps) => ps.length === 2);
-  const settle = (withCouples) => {
+  const settle = (pairs) => {
     for (let pass = 0; pass <= list.length + 1; pass++) {
       let moved = false;
       const down = (id, g0) => gen.get(id) < g0 && (gen.set(id, g0), (moved = true));
       for (const [p, c] of kidLinks) down(c, gen.get(p) + 1);
-      if (withCouples) for (const [a, b] of couples) down(a, gen.get(b)), down(b, gen.get(a));
+      for (const [a, b] of pairs) down(a, gen.get(b)), down(b, gen.get(a));
       if (!moved) return true;
     }
     return false;
   };
   const found = new Map(gen);
-  if (!settle(true)) {
-    // couples that can't share a row whatever is done: only children below parents, then
+  if (!settle(couples)) {
+    // Some couples can't share a row whatever is done (a man married to someone below himself, by
+    // way of others). Only those are let go; everyone else still stands beside their partner.
+    const to = new Map(list.map((id) => [id, []])); // id -> [who, 1 if a generation down]
+    for (const [p, c] of kidLinks) to.get(p).push([c, 1]);
+    for (const [a, b] of couples) to.get(a).push([b, 0]), to.get(b).push([a, 0]);
+    const below = (a, b) => {
+      const seen = [new Set([a]), new Set()]; // reached on the same row, reached further down
+      const q = [[a, 0]];
+      while (q.length) {
+        const [x, d] = q.pop();
+        for (const [y, step] of to.get(x)) {
+          const e = d || step;
+          if (seen[e].has(y)) continue;
+          if (e && y === b) return true;
+          seen[e].add(y);
+          q.push([y, e]);
+        }
+      }
+      return false;
+    };
+    const fair = couples.filter(([a, b]) => !below(a, b) && !below(b, a));
     for (const [id, g0] of found) gen.set(id, g0);
-    settle(false);
+    if (!settle(fair)) {
+      for (const [id, g0] of found) gen.set(id, g0);
+      settle([]);
+    }
   }
   const g00 = gen.get(visible.has(rootId) ? rootId : list[0]);
   if (g00) for (const id of list) gen.set(id, gen.get(id) - g00); // you stay on row 0
@@ -221,10 +295,15 @@ export function build(visible, rootId, byCloseness) {
       .sort()[0] ||
     parentLinks(id).find((x) => x.link.type !== 'step' && !x.union.partners.some((p) => visible.has(p)) && coChildren(id).some((c) => visible.has(c)))?.union.id ||
     null);
+  // people whose parents are brothers and sisters: their families stand nearer than strangers'
+  const grandOf = memo((id) => new Set(visParents(id).map(famOf).filter(Boolean)));
   const gapBetween = (a, b) => {
-    const fa = famOf(a.members[a.members.length - 1]);
-    const fb = famOf(b.members[0]);
-    return BLOCK_GAP + (fa && fb && fa !== fb ? FAMILY_GAP : fa !== fb ? FAMILY_GAP / 2 : 0);
+    const [p, q] = [a.members[a.members.length - 1], b.members[0]];
+    const [fa, fb] = [famOf(p), famOf(q)];
+    if (fa === fb) return BLOCK_GAP;
+    if (!fa || !fb) return BLOCK_GAP + FAMILY_GAP / 2; // someone who married in, at the edge
+    const kin = [...grandOf(p)].some((g) => grandOf(q).has(g));
+    return BLOCK_GAP + (kin ? COUSIN_GAP : FAMILY_GAP);
   };
 
   const pack = (row) => {
@@ -237,7 +316,7 @@ export function build(visible, rootId, byCloseness) {
     const shift = cursor / 2;
     for (const b of row) b.x -= shift;
   };
-  const root = byCloseness && visible.has(rootId) ? rootId : null;
+  const root = visible.has(rootId) ? rootId : null;
   const kin = root ? branches(root) : new Map(); // married-in people have none
   const kinOf = (id) => kin.get(id) ?? Infinity;
   // A couple belongs with the family of whoever is closer to you, or an aunt would be drawn over
@@ -289,7 +368,7 @@ export function build(visible, rootId, byCloseness) {
   const tierOf = (b) => Math.min(...b.members.map((id) => near.get(id)?.tier ?? 99));
   for (const g0 of gens) {
     const row = rows.get(g0);
-    row.sort((p, q) => avg(q.members.map(lean)) - avg(p.members.map(lean))); // dad's side (lean 1) first
+    if (byCloseness) row.sort((p, q) => avg(q.members.map(lean)) - avg(p.members.map(lean))); // dad's side (lean 1) first
     pack(row);
   }
 
@@ -328,7 +407,8 @@ export function build(visible, rootId, byCloseness) {
     return y ? Math.max(-0.9, Math.min(0.9, (y - 1950) / 120)) : 0; // otherwise eldest on the left
   };
   // Going down, blocks sort by their parents' place; brothers and sisters by placeInFamily.
-  const downKey = (b) => {
+  const downKey = (b, seen = new Set()) => {
+    seen.add(b); // two families can each hang from the other
     // brothers & sisters of someone on your line, whose parents aren't shown: right beside them,
     // on the side away from their partner's family, so the line's two families don't mix
     for (const m of b.members) {
@@ -336,9 +416,9 @@ export function build(visible, rootId, byCloseness) {
       const u = birthUnion(m);
       const kids = u && kidsOfUnion.get(u.id);
       const lk = kids?.find((id) => line.has(id));
-      if (!lk || blockOf.get(lk) === b) continue;
+      if (!lk || seen.has(blockOf.get(lk))) continue;
       const kb = blockOf.get(lk);
-      const base = downKey(kb);
+      const base = downKey(kb, seen);
       if (base == null) continue;
       const inLaws = avg(kb.members.filter((x) => x !== lk).flatMap((x) => visParents(x)).map(xOf));
       const dir = inLaws != null ? Math.sign(xOf(lk) - inLaws) || -1 : lean(lk) || -1;
@@ -387,71 +467,181 @@ export function build(visible, rootId, byCloseness) {
   }
   for (const g0 of gens) sortRow(rows.get(g0), true);
 
-  // Clean-up: swap neighbouring blocks wherever that removes crossing lines (the closeness order
-  // only gives way when it would make lines cross).
-  const edgesByGen = new Map(); // child generation -> [[parentIds, childId]]
-  for (const id of list) {
-    const ps = visParents(id);
-    if (!ps.length) continue;
-    const g0 = gen.get(id);
-    if (!edgesByGen.has(g0)) edgesByGen.set(g0, []);
-    edgesByGen.get(g0).push([ps, id]);
+  // 4. order, refined. Every family drawn: its parents and children here, and where its line starts
+  const fams = [];
+  for (const b of blockOf.values()) (b.up = []), (b.down = []);
+  for (const u of Object.values(S.unions)) {
+    const kids = [...new Set(linksOfUnion(u.id).map((l) => l.child))].filter((c) => visible.has(c));
+    const ps = u.partners.filter((p) => visible.has(p));
+    if (!kids.length || (!ps.length && kids.length < 2)) continue;
+    const f = { id: u.id, ps, kids, own: kids.some((c) => line.has(c)), kg: Math.min(...kids.map((c) => gen.get(c))) };
+    fams.push(f);
+    for (const c of kids) blockOf.get(c).up.push({ f, m: c });
+    for (const b of new Set(ps.map((p) => blockOf.get(p)))) b.down.push(f);
   }
-  const crossingsBelow = (cg) => {
-    const es = (edgesByGen.get(cg) || []).map(([ps, c]) => [avg(ps.map(xOf)), xOf(c)]);
-    let n = 0;
-    for (let i = 0; i < es.length; i++)
-      for (let j = i + 1; j < es.length; j++) if ((es[i][0] - es[j][0]) * (es[i][1] - es[j][1]) < -1e-6) n++;
-    return n;
-  };
-  // brothers & sisters whose parents aren't shown hang from one bar: anyone else standing
-  // between them means that bar crosses lines, so it counts like a crossing
-  const coGroups = new Map(); // gen -> [ids of one parentless family]
-  for (const [uid, kids] of kidsOfUnion) {
-    const u = kids.length > 1 && birthUnion(kids[0]);
-    if (!u || u.partners.some((p) => visible.has(p))) continue;
-    const g0 = gen.get(kids[0]);
-    const same = kids.filter((k) => gen.get(k) === g0);
-    if (same.length > 1) (coGroups.get(g0) || coGroups.set(g0, []).get(g0)).push(same);
-  }
-  const byGen = new Map();
-  for (const id of list) (byGen.get(gen.get(id)) || byGen.set(gen.get(id), []).get(gen.get(id))).push(id);
-  const spreadAt = (g0) => {
-    let n = 0;
-    for (const grp of coGroups.get(g0) || []) {
-      const xs = grp.map(xOf);
-      const lo = Math.min(...xs);
-      const hi = Math.max(...xs);
-      const inGroup = new Set(grp.flatMap((id) => blockOf.get(id).members)); // their partners stand beside them
-      for (const id of byGen.get(g0)) {
-        if (inGroup.has(id)) continue;
-        const x = xOf(id);
-        if (x > lo && x < hi) n++;
-      }
+  const startOf = (f) => avg((f.ps.length ? f.ps : f.kids).map(xOf));
+  // How strongly each child and its parents pull on one another. The same both ways, or the tree
+  // would creep sideways; your own line pulls hardest, so it runs straightest.
+  for (const f of fams) f.pull = f.kids.map((c) => (line.has(c) ? 4 : 1) / Math.sqrt(f.kids.length));
+
+  /** Where a block would like to stand, and how strongly: under its parents, over its children. */
+  const wish = (b) => {
+    let sum = 0;
+    let w = 0;
+    const add = (x, k) => {
+      sum += x * k;
+      w += k;
+    };
+    for (const { f, m } of b.up) {
+      if (f.ps.length) add(startOf(f) - off(m), f.pull[f.kids.indexOf(m)]);
+      else add(avg(f.kids.filter((c) => c !== m).map(xOf)) - off(m), 0.3);
     }
+    for (const f of b.down) {
+      const mine = f.ps.filter((p) => blockOf.get(p) === b);
+      const at = avg(mine.map(off));
+      const share = mine.length / f.ps.length;
+      f.kids.forEach((c, i) => add(xOf(c) - at, f.pull[i] * share));
+    }
+    return w ? [sum / w, w] : [b.x, 0.01];
+  };
+  /** Spaces a row, in its order: as near to everyone's wishes as can be (least squares) with no
+   *  overlaps. Blocks that would run into each other are pooled and share the difference. */
+  const place = (row) => {
+    let room = 0;
+    const pools = []; // { x, w, n }: n blocks standing shoulder to shoulder
+    const at = row.map((b, i) => {
+      if (i) room += row[i - 1].w / 2 + gapBetween(row[i - 1], b) + b.w / 2;
+      const [x, w] = wish(b);
+      let p = { x: x - room, w, n: 1 };
+      while (pools.length && pools[pools.length - 1].x > p.x) {
+        const q = pools.pop();
+        p = { x: (q.x * q.w + p.x * p.w) / (q.w + p.w), w: q.w + p.w, n: q.n + p.n };
+      }
+      pools.push(p);
+      return room;
+    });
+    let i = 0;
+    for (const p of pools) for (let k = 0; k < p.n; k++, i++) row[i].x = p.x + at[i];
+  };
+  const upward = [...gens].reverse();
+  const settleX = (rounds) => {
+    for (let it = 0; it < rounds; it++) for (const g0 of it % 2 ? upward : gens) place(rows.get(g0));
+  };
+
+  for (const b of blockOf.values()) (b.side = bucket(b)), (b.tier = tierOf(b));
+  /** What it costs to stand `a` left of `b` against the family's shape around you: dad's side goes
+   *  left and mum's right, closest family nearest the middle. It matters most for close family. */
+  const outOfPlace = (a, b) => {
+    const close = Math.min(a.tier, b.tier) <= 2;
+    if (a.side !== b.side) return a.side < b.side ? (close ? 0.5 : 0.15) : 0;
+    return a.side && a.side * (b.tier - a.tier) > 0 ? (close ? 0.5 : 0.08) : 0;
+  };
+  /** What it costs to have `a` left of `b`. dir: 1 weighs only lines up to parents, -1 only lines
+   *  down to children, 0 both. */
+  const pairCost = (a, b, dir) => {
+    let n = outOfPlace(a, b);
+    // lines up to parents that cross; brothers and sisters out of their order
+    for (const p of a.up)
+      for (const q of b.up)
+        if (p.f === q.f) n += p.rank > q.rank + 1e-9 ? 0.4 : 0;
+        else if (dir >= 0 && p.f.ps.length && q.f.ps.length && p.f.start > q.f.start + 0.5) n += 1;
+    // lines down to children that cross
+    if (dir <= 0) for (const f of a.down) for (const g of b.down) if (f !== g && f.kg === g.kg) for (const x of f.xs) for (const y of g.xs) if (x > y + 0.5) n += 1;
+    // otherwise whoever's family is further left goes left, which keeps lines short
+    if (a.want > b.want + 1) n += 0.02 + Math.min(0.1, (a.want - b.want) / 20000);
     return n;
   };
-  const crossingsAt = (g0) => crossingsBelow(g0) + crossingsBelow(g0 + 1) + spreadAt(g0); // lines into and out of a row
-  for (let pass = 0; pass < 6; pass++) {
-    let better = false;
+  const inFamily = (b, f) => b.up.some((q) => q.f === f);
+  /** Neighbours `a`, `b`: does having them this way round put someone between brothers and sisters? */
+  const splits = (a, b) => {
+    let n = 0;
+    const [lo, hi] = [Math.min(a.i, b.i), Math.max(a.i, b.i)];
+    const beyond = (x, f, right) => f.blocks.some((k) => k !== x && k.g === x.g && (right ? k.i > hi : k.i < lo));
+    for (const { f } of a.up) if (!inFamily(b, f) && beyond(a, f, true)) n += f.ps.length ? 0.6 : 1;
+    for (const { f } of b.up) if (!inFamily(a, f) && beyond(b, f, false)) n += f.ps.length ? 0.6 : 1;
+    return n;
+  };
+  for (const f of fams) f.blocks = [...new Set(f.kids.map((c) => blockOf.get(c)))];
+  for (const b of blockOf.values()) for (const u of b.up) u.rank = placeInFamily(u.m);
+  const look = (row) => {
+    // where the lines go: these depend on the other rows only
+    for (const b of row) {
+      for (const { f } of b.up) f.start = startOf(f);
+      for (const f of b.down) f.xs = f.kids.map(xOf);
+      b.want = wish(b)[0];
+    }
+  };
+  const refine = (g0, dir) => {
+    const row = rows.get(g0);
+    if (row.length < 2) return false;
+    let changed = false;
+    look(row);
+    // whole families first: brothers and sisters standing together move as one to their best place
+    const runs = [];
+    for (const b of row) {
+      const key = b.up[0]?.f || b;
+      if (runs.length && runs[runs.length - 1].key === key) runs[runs.length - 1].bs.push(b);
+      else runs.push({ key, bs: [b], n: runs.length });
+    }
+    const memo2 = new Float64Array(runs.length * runs.length).fill(NaN);
+    /** How much better off things are with `q` left of `p` than the other way round. */
+    const gain = (p, q) => {
+      const at = p.n * runs.length + q.n;
+      if (Number.isNaN(memo2[at])) {
+        let n = 0;
+        for (const a of p.bs) for (const b of q.bs) n += pairCost(a, b, dir) - pairCost(b, a, dir);
+        memo2[at] = n;
+        memo2[q.n * runs.length + p.n] = -n;
+      }
+      return memo2[at];
+    };
+    const now = [...runs];
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (const r of runs) {
+        const i = now.indexOf(r);
+        let best = 1e-6;
+        let to = i;
+        for (let k = i - 1, sum = 0; k >= 0; k--) if ((sum += gain(now[k], r)) > best) (best = sum), (to = k);
+        for (let k = i + 1, sum = 0; k < now.length; k++) if ((sum += gain(r, now[k])) > best) (best = sum), (to = k);
+        if (to === i) continue;
+        now.splice(i, 1);
+        now.splice(to, 0, r);
+        moved = changed = true;
+      }
+      if (!moved) break;
+    }
+    row.splice(0, row.length, ...now.flatMap((r) => r.bs));
+    // then one by one
+    row.forEach((b, i) => (b.i = i));
+    for (let pass = 0; pass < 6; pass++) {
+      let moved = false;
+      for (let i = 0; i + 1 < row.length; i++) {
+        const [a, b] = [row[i], row[i + 1]];
+        if (pairCost(b, a, dir) + splits(b, a) >= pairCost(a, b, dir) + splits(a, b) - 1e-6) continue;
+        (row[i] = b), (row[i + 1] = a);
+        (b.i = i), (a.i = i + 1);
+        moved = changed = true;
+      }
+      if (!moved) break;
+    }
+    return changed;
+  };
+  /** How good the order is as a whole. */
+  const total = () => {
+    let n = 0;
     for (const g0 of gens) {
       const row = rows.get(g0);
-      for (let i = 0; i + 1 < row.length; i++) {
-        const before = crossingsAt(g0);
-        if (!before) break;
-        if (byCloseness && bucket(row[i]) !== bucket(row[i + 1])) continue; // never across the sides
-        if (byCloseness && bucket(row[i]) && tierOf(row[i]) !== tierOf(row[i + 1])) continue; // nor a branch closer to you outward
-        [row[i], row[i + 1]] = [row[i + 1], row[i]];
-        pack(row);
-        if (crossingsAt(g0) < before) better = true;
-        else {
-          [row[i], row[i + 1]] = [row[i + 1], row[i]];
-          pack(row);
-        }
-      }
+      look(row);
+      row.forEach((b, i) => (b.i = i));
+      for (let i = 0; i < row.length; i++) for (let j = i + 1; j < row.length; j++) n += pairCost(row[i], row[j], 1);
     }
-    if (!better) break;
-  }
+    for (const f of fams) {
+      const at = f.blocks.filter((b) => b.g === f.kg).map((b) => b.i);
+      n += (Math.max(...at) - Math.min(...at) + 1 - at.length) * (f.ps.length ? 0.6 : 1);
+    }
+    return n;
+  };
 
   // Couples: each partner sits on the side nearer their own family, so married-in partners end up
   // on the outside and brothers & sisters stay together. Someone's family is where their parents
@@ -475,52 +665,88 @@ export function build(visible, rootId, byCloseness) {
       }
     }
   };
-  orientCouples();
 
-  // 4. spacing: pull toward parents/children, then push apart
-  const resolve = (row) => {
-    for (let pass = 0; pass < 40; pass++) {
-      let moved = false;
-      for (let i = 1; i < row.length; i++) {
-        const need = row[i - 1].x + row[i - 1].w / 2 + gapBetween(row[i - 1], row[i]) + row[i].w / 2;
-        const ov = need - row[i].x;
-        if (ov > 0.5) {
-          row[i - 1].x -= ov / 2;
-          row[i].x += ov / 2;
-          moved = true;
-        }
-      }
-      if (!moved) break;
-    }
-    // A crowded row may still overlap after those nudges. Pushing everyone right from the left
-    // end, and everyone left from the right end, each give a row with no overlaps; halfway
-    // between the two has none either and stays where the nudges put things, on average.
-    const need = (i) => row[i - 1].w / 2 + gapBetween(row[i - 1], row[i]) + row[i].w / 2;
-    let tight = false;
-    for (let i = 1; i < row.length; i++) if (row[i].x - row[i - 1].x < need(i) - 0.5) tight = true;
-    if (!tight) return;
-    const fwd = row.map((b) => b.x);
-    for (let i = 1; i < row.length; i++) fwd[i] = Math.max(fwd[i], fwd[i - 1] + need(i));
-    const back = row.map((b) => b.x);
-    for (let i = row.length - 2; i >= 0; i--) back[i] = Math.min(back[i], back[i + 1] - need(i + 1));
-    row.forEach((b, i) => (b.x = (fwd[i] + back[i]) / 2));
+  // Sweeps down the generations and back up, each row following the one before, reach arrangements
+  // that improving one row at a time can't; after each, every row is improved with both its
+  // neighbours in view. The best arrangement met on the way is kept.
+  settleX(4);
+  let best = null;
+  const keep = () => {
+    const n = total();
+    if (best && n >= best.n - 1e-6) return false;
+    best = { n, rows: gens.map((g0) => [...rows.get(g0)]), x: gens.map((g0) => rows.get(g0).map((b) => b.x)) };
+    return true;
   };
-  for (let it = 0; it < 10; it++) {
-    const down = it % 2 === 0;
-    for (const g0 of down ? gens : [...gens].reverse()) {
-      const row = rows.get(g0);
-      for (const b of row) {
-        const w = want(b, down);
-        if (w != null) b.x = b.x * 0.3 + w * 0.7;
+  // a row is only gone over again once it, or a row next to it, was put in another order
+  const turns = new Map(gens.map((g0) => [g0, 0]));
+  const seen = new Map();
+  const around = (g0) => [g0 - 1, g0, g0 + 1].reduce((n, g1) => n + (turns.get(g1) || 0), 0);
+  const reorder = (g0, dir) => {
+    const changed = refine(g0, dir);
+    if (changed) turns.set(g0, turns.get(g0) + 1);
+    return changed;
+  };
+  const polish = () => {
+    for (let round = 0; round < 6; round++) {
+      let changed = false;
+      for (const g0 of round % 2 ? upward : gens) {
+        if (seen.get(g0) !== around(g0)) {
+          if (reorder(g0, 0)) changed = true;
+          seen.set(g0, around(g0));
+        }
+        place(rows.get(g0));
       }
-      resolve(row);
+      if (!changed) break;
     }
+    return keep();
+  };
+  polish();
+  for (let round = 0, dull = 0; round < 8 && dull < 2; round++) {
+    for (const g0 of round % 2 ? gens : upward) reorder(g0, round % 2 ? 1 : -1), place(rows.get(g0));
+    if (round % 4 === 3) orientCouples();
+    dull = polish() ? 0 : dull + 1;
   }
-
+  gens.forEach((g0, i) => {
+    const row = rows.get(g0);
+    row.splice(0, row.length, ...best.rows[i]);
+    row.forEach((b, k) => (b.x = best.x[i][k]));
+  });
+  orientCouples();
+  settleX(12);
   orientCouples(); // again, now that everyone has settled
-  for (const id of list) pos.set(id, { x: xOf(id), y: gen.get(id) * GEN_GAP, gen: gen.get(id) });
+  settleX(16);
+
+  // 5. how it turned out, and how far apart the generations stand: rows whose branches need many
+  // levels get more room above them
   let cross = 0;
-  for (const cg of edgesByGen.keys()) cross += crossingsBelow(cg);
-  for (const g0 of coGroups.keys()) cross += spreadAt(g0);
-  return { pos, cross };
+  let length = 0;
+  const extra = new Map();
+  for (const g0 of gens) {
+    const here = fams.filter((f) => f.kg === g0);
+    const lines = here.filter((f) => f.ps.length).flatMap((f) => f.kids.map((c) => [startOf(f), xOf(c)]));
+    for (let i = 0; i < lines.length; i++) {
+      length += Math.abs(lines[i][0] - lines[i][1]);
+      for (let j = i + 1; j < lines.length; j++) if ((lines[i][0] - lines[j][0]) * (lines[i][1] - lines[j][1]) < -1e-6) cross++;
+    }
+    for (const f of here) {
+      if (f.ps.length) continue; // hangs from one bar: anyone else between them is crossed by it
+      const xs = f.kids.map(xOf);
+      const beside = new Set(f.kids.map((c) => blockOf.get(c)));
+      for (const b of rows.get(g0)) if (!beside.has(b) && b.x > Math.min(...xs) && b.x < Math.max(...xs)) cross += b.members.length;
+    }
+    // brothers and sisters can be on different rows: each row has its own part of the branch
+    const spans = fams.map((f) => ({ id: f.id, f, kids: f.kids.filter((c) => gen.get(c) === g0).map(xOf) })).filter((s) => s.kids.length);
+    const levels = Math.max(0, ...lanes(spans.map((s) => ({ ...s, sx: startOf(s.f) }))).values()) + 1;
+    extra.set(g0, Math.max(0, levels - LANES_FREE) * LANE);
+  }
+  const yOf = new Map();
+  let y = 0;
+  for (const g0 of gens) {
+    if (g0 !== gens[0]) y += GEN_GAP * (g0 - gens[gens.indexOf(g0) - 1]) + extra.get(g0);
+    yOf.set(g0, y);
+  }
+  const y0 = yOf.get(0) ?? 0; // your row is 0
+  for (const id of list) pos.set(id, { x: xOf(id), y: yOf.get(gen.get(id)) - y0, gen: gen.get(id) });
+  const xs = [...pos.values()].map((p) => p.x);
+  return { pos, cross, length, width: xs.reduce((a, b) => Math.max(a, b)) - xs.reduce((a, b) => Math.min(a, b)) };
 }

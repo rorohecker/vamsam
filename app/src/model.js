@@ -79,6 +79,7 @@ export function setSelf(id) {
 
 let saved = Object.fromEntries(TABLES.map((t) => [t, {}]));
 let saveTimer = null;
+let opening = false; // another tree is being opened
 let saving = Promise.resolve();
 const statusListeners = new Set();
 
@@ -94,9 +95,21 @@ const ser = (t, v) => (t === 'photos' ? v : JSON.stringify(v));
 /** Opens a tree: saves the current one first, then loads everything and clears undo. */
 export async function openTree(id) {
   if (!(await flush())) throw new Error('the last changes to this tree couldn’t be saved yet, so it stays open. Is the disk full?');
-  const info = await api.openTree(id);
+  // nothing may change or be saved until the new tree is all here: it would land in the wrong one
+  const from = tree.id;
+  let info;
+  let db;
+  opening = true;
+  try {
+    info = await api.openTree(id);
+    db = await api.loadAll();
+  } catch (e) {
+    if (from) await api.openTree(from).catch((x) => console.error('reopen', x)); // the old one stays open
+    throw e;
+  } finally {
+    opening = false;
+  }
   Object.assign(tree, info);
-  const db = await api.loadAll();
   S.people = db.people;
   S.unions = db.unions;
   S.links = db.links;
@@ -166,7 +179,7 @@ function scheduleSave() {
 export function flush() {
   clearTimeout(saveTimer);
   saving = saving.then(async () => {
-    if (!tree.id) return true;
+    if (!tree.id || opening) return true;
     const changes = [];
     const next = {};
     const ts = Date.now();
@@ -185,9 +198,15 @@ export function flush() {
             const before = saved[t][rid] ? JSON.parse(saved[t][rid]) : {};
             const fields = changedFields(before, v);
             if (photo) fields.push('photo');
-            if (fields.length) {
-              v._ft = { ...(v._ft || {}) };
-              for (const f of fields) v._ft[f] = ts;
+            const was = before._ft || {};
+            const has = v._ft || {};
+            // Details that came from a merge keep the time they were really edited, so an old one
+            // doesn't look new to the next relative; undo never loses the times of other details.
+            const kept = (f) => has[f] && (saved[t][rid] ? has[f] > (was[f] || 0) : !removed[t]?.[rid]);
+            if (fields.length || Object.keys(was).some((f) => has[f] !== was[f])) {
+              v._ft = { ...was, ...has };
+              for (const f of Object.keys(was)) v._ft[f] = Math.max(was[f], has[f] || 0);
+              for (const f of fields) v._ft[f] = kept(f) ? Math.min(has[f], ts) : ts;
               s = ser(t, v);
             }
           }
@@ -207,7 +226,7 @@ export function flush() {
     if (!formatOk && (changes.length || Object.keys(S.people).length))
       changes.push({ table: 'meta', id: 'format', data: JSON.stringify({ format: FORMAT, app: appVersion }) });
     try {
-      await api.saveChanges(changes);
+      await api.saveChanges(changes, tree.id);
       saved = next;
       savedRemoved = rem;
       formatOk = true;
@@ -257,6 +276,7 @@ function restore(s) {
  * become one undo step.
  */
 export function mutate(fn, { key = null } = {}) {
+  if (opening) throw new Error('another family tree is just being opened');
   const now = Date.now();
   if (!(key && key === lastKey && now - lastTime < 2000)) {
     undoStack.push(snapshot());
@@ -274,7 +294,7 @@ export function mutate(fn, { key = null } = {}) {
 export const canUndo = () => undoStack.length > 0;
 export const canRedo = () => redoStack.length > 0;
 export function undo() {
-  if (!undoStack.length) return false;
+  if (opening || !undoStack.length) return false;
   redoStack.push(snapshot());
   restore(undoStack.pop());
   lastKey = null;
@@ -282,7 +302,7 @@ export function undo() {
   return true;
 }
 export function redo() {
-  if (!redoStack.length) return false;
+  if (opening || !redoStack.length) return false;
   undoStack.push(snapshot());
   restore(redoStack.pop());
   lastKey = null;
@@ -515,6 +535,17 @@ export function marriedIn(id, sides, selfId) {
   return !parentLinks(id).length && partnersOf(id).some((p) => parentLinks(p.id).length > 0);
 }
 
+/**
+ * Whether to offer adding someone's parents over their head: not when they are already here, and not
+ * for people who married in, which includes your own ancestors' husbands and wives (a grandmother
+ * whose husband's parents are in the tree). Their parents can still be added from their details.
+ */
+export function wantsParents(id, sides, selfId) {
+  if (parentLinks(id).length) return false;
+  if (id === selfId) return true;
+  return !marriedIn(id, sides, selfId) && !partnersOf(id).some((p) => parentLinks(p.id).length > 0);
+}
+
 export function computeSides(selfId) {
   const side = new Map();
   if (!selfId || !S.people[selfId]) return side;
@@ -686,6 +717,61 @@ export function sideView(id, which) {
   for (const p of partnersOf(id)) out.add(p.id);
   for (const c of childrenOf(id)) out.add(c.id);
   return { people: out, parent: par || null };
+}
+
+/**
+ * The people who join `me` to the ones being shown, when a filter would leave a gap: only those on
+ * the line itself, up through parents and down through children. Their brothers, sisters, husbands
+ * and wives stay out unless the line runs through them. `base`: whoever the filter is about.
+ */
+export function lineTo(me, shown, base) {
+  if (!S.people[me] || !S.people[base]) return [];
+  // steps that are drawn as a line (brothers and sisters only when they hang from one bar)
+  const next = (id) => [...parentsOf(id).map((x) => x.id), ...childrenOf(id).map((x) => x.id), ...coChildren(id), ...partnersOf(id).map((x) => x.id)];
+  const group = walk([base], (id) => next(id).filter((x) => shown.has(x)));
+  if (group.has(me)) return [];
+  const from = new Map([[me, null]]);
+  const q = [me];
+  while (q.length) {
+    const c = q.shift();
+    if (group.has(c)) {
+      const line = [];
+      for (let x = c; x; x = from.get(x)) line.push(x);
+      return line;
+    }
+    for (const n of next(c)) if (!from.has(n)) from.set(n, c), q.push(n);
+  }
+  return []; // not related
+}
+
+/**
+ * Families a filter cuts through. For each couple with someone in `shown`: `up`, their children are
+ * shown but not all the parents; `down`, a parent is shown but not all the children.
+ * Returns Map union id -> { up: [hidden parents], down: [hidden children] }.
+ */
+export function cutFamilies(shown) {
+  const out = new Map();
+  for (const u of Object.values(S.unions)) {
+    const parents = u.partners.filter((p) => S.people[p]);
+    const kids = linksOfUnion(u.id).map((l) => l.child).filter((c) => S.people[c]);
+    const up = kids.some((c) => shown.has(c)) ? parents.filter((p) => !shown.has(p)) : [];
+    const down = parents.some((p) => shown.has(p)) ? kids.filter((c) => !shown.has(c)) : [];
+    if (up.length || down.length) out.set(u.id, { up, down });
+  }
+  return out;
+}
+
+/**
+ * Who an open lotus brings in: that family's parents ('up') or children ('down'), all of them with
+ * their husbands and wives, also of those who were showing already. Nobody when no one shown
+ * belongs to that family.
+ */
+export function openedBy(shown, union, dir) {
+  if (!S.unions[union]) return [];
+  const [parents, kids] = [S.unions[union].partners, linksOfUnion(union).map((l) => l.child)];
+  if (!(dir === 'up' ? kids : parents).some((id) => shown.has(id))) return [];
+  const row = dir === 'up' ? parents : kids;
+  return [...new Set(row.filter((id) => S.people[id]).flatMap((id) => [id, ...partnersOf(id).map((p) => p.id)]))];
 }
 
 /**

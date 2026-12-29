@@ -78,8 +78,8 @@ export function dateInputs(name, value, label, { idPrefix = 'd', approxOption = 
     <legend>${label}</legend>
     <div class="date-row">
       <input id="${id}-d" class="dd" inputmode="numeric" maxlength="2" placeholder="Day" aria-label="${esc(label)} day" value="${d ?? ''}">
-      <select class="mm" aria-label="${esc(label)} month"><option value="">Month</option>${MONTHS.map((n, i) => `<option value="${i + 1}"${m === i + 1 ? ' selected' : ''}>${n}</option>`).join('')}</select>
-      <input class="yy" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="${esc(label)} year" value="${y ?? ''}">
+      <select id="${id}-m" class="mm" aria-label="${esc(label)} month"><option value="">Month</option>${MONTHS.map((n, i) => `<option value="${i + 1}"${m === i + 1 ? ' selected' : ''}>${n}</option>`).join('')}</select>
+      <input id="${id}-y" class="yy" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="${esc(label)} year" value="${y ?? ''}">
     </div>
     ${approxOption ? `<label class="approx"><input type="checkbox" class="ap"${approx ? ' checked' : ''}> about (not exact)</label>` : ''}
   </fieldset>`;

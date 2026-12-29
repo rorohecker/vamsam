@@ -82,7 +82,12 @@ kbd { font: 500 11px var(--gothic); color: var(--muted); border: 1px solid var(-
 .tree.is-dragging { cursor: grabbing; }
 .paper { pointer-events: none; }
 /* decorative ink under the hit circles: don’t steal clicks from people */
-#l-deco, #l-wash, #l-enso, #l-labels, #l-seals, #l-photos { pointer-events: none; }
+#l-gens, #l-gen-names, #l-deco, #l-wash, #l-enso, #l-labels, #l-seals, #l-photos { pointer-events: none; }
+.t-gen { font: 500 14px var(--mincho); letter-spacing: .06em; fill: var(--ink-2); fill-opacity: .8; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-opacity: .7; stroke-linejoin: round; }
+/* clear paper around a jump, where the line underneath breaks off */
+#l-edges .gap, #poster .gap { stroke: var(--paper); stroke-linecap: butt; fill: none; }
+#poster .gap { stroke: #fff; }
+body.easy-see .t-gen { font-size: 17px; fill-opacity: 1; }
 .mountains { position: absolute; right: 0; bottom: 0; width: 520px; height: 290px; pointer-events: none; }
 .t-init { font: 400 26px var(--brush); text-anchor: middle; pointer-events: none; }
 .t-name { font: 700 14px var(--mincho); fill: var(--ink); text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
@@ -738,6 +743,18 @@ body.easy-see .hint, body.easy-see .fine, body.easy-see .sub, body.easy-see .pat
 .minimap[hidden] { display: none; }
 /* folded branch: "+N" under the person */
 .unfold { cursor: pointer; }
+/* open lotus: parents or children a filter has left out, who can be shown for now */
+.bloom { cursor: pointer; }
+.bloom:focus-visible { outline: none; }
+.bloom-hit { fill: transparent; }
+.bloom .petal { fill: #EDB3BE; stroke: #8E3D50; stroke-width: 1.2; stroke-linejoin: round; }
+.bloom .petal.back { fill: #F5D3D8; }
+.bloom .petal.front { fill: #E496A6; }
+.bloom .sepal { fill: #5E7A4E; }
+.bloom .heart { fill: #D9A531; }
+.bloom-tie { fill: none; stroke: #8E3D50; stroke-opacity: .55; stroke-width: 1.3; stroke-dasharray: 2 3; }
+.bloom:hover .petal { stroke: var(--seal); stroke-width: 1.8; }
+.bloom:focus-visible .bloom-hit { stroke: var(--seal); stroke-width: 2; }
 /* lotus bud: someone's ancestors, put away on this computer */
 .bud { cursor: pointer; }
 .bud:focus-visible { outline: none; }
@@ -840,6 +857,14 @@ body.easy-see .ink-deco { opacity: .5; } /* fewer distractions for older eyes */
 @media (max-width: 900px) { .ink-pine, .ink-boat { display: none; } }
 
 /* more of the ink world behind the tree */
+/* the paper's grain, over the background and under the tree. The tree is drawn apart from both, so
+   moving it doesn't paint the background's soft washes again at every step */
+.ink-paper { inset: 0; width: 100%; height: 100%; will-change: transform; }
+.stage > .tree { position: relative; will-change: transform; }
+.ink-tower { left: 56%; bottom: 60px; width: 120px; height: 170px; }
+.ink-bamboo { right: 12px; bottom: 0; width: 150px; height: 420px; }
+.ink-koi { left: calc(18% + 60px); bottom: 118px; width: 200px; height: 80px; }
+@media (max-width: 900px) { .ink-tower, .ink-bamboo, .ink-koi { display: none; } }
 .ink-pond { left: 18%; bottom: 0; width: 340px; height: 120px; }
 .ink-kolam { left: 250px; top: 46%; width: 170px; height: 170px; }
 .ink-cranes { right: 22%; top: 96px; width: 260px; height: 130px; }

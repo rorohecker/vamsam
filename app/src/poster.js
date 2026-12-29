@@ -96,7 +96,7 @@ export function draw(el, { pos, title, page, as, selfId, sides, easy, shown }) {
     <style>@page { size: ${page.w}mm ${page.h}mm; margin: ${MARGIN}mm; }
       #poster { width: ${page.w - 2 * MARGIN}mm; height: ${page.h - 2 * MARGIN - 1}mm; }</style>
     <header><h1>${esc(title)}</h1><span>${esc(date)}</span></header>
-    <svg viewBox="${b.x} ${b.y} ${b.w} ${b.h}" preserveAspectRatio="xMidYMid meet"><g>${LAYERS.map((l) => `<g id="l-${l}"></g>`).join('')}</g></svg>`;
+    <svg viewBox="${b.x} ${b.y} ${b.w} ${b.h}" preserveAspectRatio="xMidYMid meet"><g>${LAYERS.map((l) => `<g id="l-${l}"${['deco', 'edges', 'enso'].includes(l) ? ' fill="none"' : ''}></g>`).join('')}</g></svg>`;
   const world = el.querySelector('svg > g');
   lookup(() =>
     drawTree(world, { pos, selfId, selectedId: null, sides, easy, path: [], buds: as === 'shown' ? shown.buds : null, folded: as === 'shown' ? shown.folded : null }),

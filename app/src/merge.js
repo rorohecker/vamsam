@@ -492,12 +492,16 @@ export function applyMerge(plan) {
         if (f.pick !== 'theirs') continue;
         if (f.theirs === undefined) delete row[f.key];
         else row[f.key] = structuredClone(f.theirs);
+        const at = T[it.table]?.[it.id]?._ft?.[f.key];
+        if (at) row._ft = { ...row._ft, [f.key]: at }; // when they edited it, not when it was merged
         any = true;
       }
       if (any) done.changed++;
     } else if (it.kind === 'photo') {
       S.photos[it.id] = it.theirs;
       S.people[it.id].hasPhoto = true;
+      const at = T.people[it.id]?._ft?.photo;
+      if (at) S.people[it.id]._ft = { ...S.people[it.id]._ft, photo: at };
       done.changed++;
     } else if (it.kind === 'remove') {
       if (it.table === 'people') removePerson(it.id);
@@ -515,6 +519,14 @@ export function applyMerge(plan) {
     for (const [id, u] of Object.entries(T.unions)) {
       if (S.unions[id] || !(u.partners || []).some((p) => arrived.has(p))) continue;
       S.unions[id] = structuredClone(u);
+    }
+    // someone brought back returns to the couple they were taken out of, if their place is free
+    for (const it of on) {
+      if (it.kind !== 'restore') continue;
+      for (const [id, u] of Object.entries(T.unions)) {
+        const mine = S.unions[id];
+        if (mine && (u.partners || []).includes(it.id) && !mine.partners.includes(it.id) && mine.partners.length < 2) mine.partners = [...mine.partners, it.id];
+      }
     }
     for (const [id, l] of Object.entries(T.links)) {
       if (S.links[id]) continue;

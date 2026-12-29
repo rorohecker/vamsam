@@ -84,6 +84,10 @@ const opts = (list, cur) =>
 
 const LOCK = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>`;
 
+let pointerDown = false;
+document.addEventListener('pointerdown', () => (pointerDown = true), true);
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => (pointerDown = false), true);
+
 function field(id, key, label, { type = 'text', placeholder = '', wide = false, list = '', tamil = false } = {}) {
   const p = P(id);
   const v = esc(p[key] ?? '');
@@ -246,7 +250,7 @@ export function renderPanel(el, id, ctx) {
     </div>
   </details>
 
-  <details${p.nakshatra || p.rasi || p.birthTime ? ' open' : ''} class="astro">
+  <details${p.nakshatra || p.rasi || p.birthTime || p.cusp || p.tamilMonth ? ' open' : ''} class="astro">
     <summary>Stars &amp; signs <small>optional</small></summary>
     ${astroSection(p, ctx.showTamil)}
   </details>
@@ -385,6 +389,24 @@ function bind(el, id, ctx) {
       requestAnimationFrame(() => (document.querySelector(`.age-order [data-order="${j}"][data-dir="${b.dataset.dir}"]:not([disabled])`) || document.querySelector(`.age-order [data-order="${j}"]:not([disabled])`))?.focus({ preventScroll: true }));
     }),
   );
+  // Dates and the birth time change other details too (signs, stars, thithi). Those are redrawn once
+  // the field is left: doing it at every key would interrupt the typing.
+  const redrawOnLeaving = (box) => {
+    let changed = false;
+    box.addEventListener('input', () => (changed = true));
+    box.addEventListener('change', () => (changed = true));
+    box.addEventListener('focusout', (e) => {
+      if (!changed || box.contains(e.relatedTarget)) return;
+      changed = false;
+      const go = () => setTimeout(() => {
+        if (box.isConnected && document.activeElement?.tagName !== 'SELECT') ctx.onChange(true);
+      });
+      // left by clicking something: let that click finish first
+      if (pointerDown) document.addEventListener('pointerup', go, { once: true });
+      else go();
+    });
+  };
+  el.querySelectorAll('[data-date], [data-field="birthTime"]').forEach(redrawOnLeaving);
   el.querySelectorAll('[data-field]').forEach((inp) => {
     const key = inp.dataset.field;
     const evt = inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input';
@@ -403,7 +425,7 @@ function bind(el, id, ctx) {
         if (key === 'pada') settleRasi(person);
       }, { key: `${id}.${key}` });
       // structural fields need the panel redrawn; text fields only the tree
-      ctx.onChange(['needsCheck', 'living', 'gender', 'relStatus', 'nakshatra', 'rasi', 'tamilMonth', 'birthTime', 'pada', 'cusp', 'nakshatra2', 'rasi2'].includes(key));
+      ctx.onChange(['needsCheck', 'living', 'gender', 'relStatus', 'nakshatra', 'rasi', 'tamilMonth', 'pada', 'cusp', 'nakshatra2', 'rasi2'].includes(key));
       if (['given', 'middle', 'family', 'nickname'].includes(key)) {
         const h = el.querySelector('.p-title h2');
         if (h) h.textContent = fullName(P(id));
@@ -599,7 +621,7 @@ function astroSection(p, showTamil) {
   let next2 = secondStarBirthday(p);
   const sameDay = next && next2 && +next.date === +next2.date;
   if (sameDay) next2 = null; // both stars fall on one day: say it once
-  const nextLine = (n, name) => `${esc(when(n.date))}${n.days === 0 ? ' · today' : ` · in ${n.days} days`}${name ? ` <span class="muted">(${esc(name)})</span>` : ''}`;
+  const nextLine = (n, name) => `${esc(when(n.date))}${n.days === 0 ? ' · today' : ` · in ${n.days} ${n.days === 1 ? 'day' : 'days'}`}${name ? ` <span class="muted">(${esc(name)})</span>` : ''}`;
   return `
     <p class="hint">For star birthdays and horoscopes. Everything here is optional.</p>
     <div class="grid2">

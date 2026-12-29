@@ -354,6 +354,23 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
+## Done in 0.15.0
+- Updating works again: 0.14.x downloaded an update but never installed it (`install()` was missing), and would have
+  restarted over and over. 0.15 reads updates.json; latest.json stays at 0.14.1 so those copies keep still, and
+  copies on 0.14.1 need installing by hand once. The same update is tried by itself once a day at most.
+- Layout (layout.js): the order of each row weighs crossings, families kept together, age, closeness and line length;
+  rows are spaced exactly (least squares); about half the crossing lines. Branches over a row get their own levels
+  (`lanes`), and jumps are wide bridges with a break in the line underneath.
+- Filters keep the line to you, without siblings and spouses along it. An open lotus marks parents or children a
+  filter left out and shows them until the filter changes. Married-in people get no "add parents" lotus.
+- Generation bands and names, washes behind brothers and sisters, more scenery; brush texture without SVG filters, so
+  it stays while moving. Arrow keys glide. Adding someone to a big tree is quicker.
+- WebView2's own autofill is off (it could paste into the search box or open an Edge pop-up).
+- Data: edits made while another tree opens are refused instead of landing in it (saves name their tree); merged
+  details keep the time they were edited; photos are copied before a merge; copies aren't made from unsaved trees.
+- Fixed: two intermarried grandparents' families could stop the tree drawing; birth time being cut short while typing;
+  Enter on a choice cancelling a dialog; Esc doing two things at once; stepchildren linked without a marriage.
+
 ## Done in 0.14.1 (getting ready for 1.0.0; 0.14.0 was never published)
 - Lotuses to add parents only stand over the family itself, not over people who married in or their own
   families (model.js marriedIn). Parents can still be added from their details.
