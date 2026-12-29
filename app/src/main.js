@@ -293,7 +293,7 @@ function openBloom(union, dir) {
 /** Someone picked who is hidden behind a lotus bud: that bud opens. */
 function revealAncestor(id) {
   let list = budsHere();
-  const hides = (l) => ancestorsHiddenBy(l, everyone(), selfId()).hidden.has(id);
+  const hides = (l) => lookup(() => ancestorsHiddenBy(l, everyone(), selfId()).hidden.has(id));
   if (!list.length || !hides(list)) return false;
   list = list.filter((x) => !hides([x]));
   setBuds(hides(list) ? [] : list);
@@ -446,6 +446,7 @@ function renderPanelNow(sides = computeSides(selfId())) {
       renderAll();
     },
     onWhoAmI: () => openWhoAmI(),
+    onSetSelf: guideAfterThisIsMe,
     onFold: toggleFold,
     onAddMany: addSeveral,
     onConnect: connectPeople,
@@ -1735,6 +1736,7 @@ function openWhoAmI(firstTime = false) {
           ui.selected = picked;
           renderAll();
           centerOnMe();
+          guideAfterThisIsMe();
         }
       } else if (v === 'none') {
         setSelf(null);
@@ -1934,6 +1936,7 @@ function openBirthdays() {
   const d = $('#bday-dialog');
   const list = upcoming(90);
   const self = selfId();
+  const rels = lookup(() => new Map(self ? list.filter((b) => b.ids?.length && b.kind !== 'anniversary').map((b) => [b.ids[0], relate(self, b.ids[0])]) : []));
   const dayText = (n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`);
   const missing = Object.values(S.people).filter((p) => p.living !== false && daysUntil(p.born) === null).length;
   d.innerHTML = `
@@ -1955,7 +1958,7 @@ function openBirthdays() {
                 </div></li>`;
               }
               const names = b.ids.map((id) => esc(fullName(P(id)))).join(' &amp; ');
-              const rel = self && b.kind !== 'anniversary' ? relate(self, b.ids[0]) : null;
+              const rel = b.kind !== 'anniversary' ? rels.get(b.ids[0]) : null;
               const term = b.ids[0] === self ? 'You' : rel ? (L.showTamil !== false && rel.ta?.latin ? rel.ta.latin : rel.en) : '';
               const what =
                 b.kind === 'thithi'
@@ -2628,12 +2631,13 @@ function howToFind(id) {
 function openUnnamed() {
   const list = Object.values(S.people).filter(unnamed);
   if (!list.length) return toast('Everyone in the tree has a name.');
+  const how = lookup(() => new Map(list.map((p) => [p.id, howToFind(p.id)]))); // slow one by one in a big tree
   const { d } = htmlDialog(
     `<h2>People without a name</h2>
      <p class="hint">Ask the family who these are. Pick someone to see them in the tree and type their name.</p>
      <ul class="bday-list">${list
        .map(
-         (p) => `<li><button type="button" data-goto="${esc(p.id)}"><span class="bday-who"><b>${esc(fullName(p))}${p.living === false ? ' <small>(passed away)</small>' : ''}</b><small>${esc(howToFind(p.id))}</small></span></button></li>`,
+         (p) => `<li><button type="button" data-goto="${esc(p.id)}"><span class="bday-who"><b>${esc(fullName(p))}${p.living === false ? ' <small>(passed away)</small>' : ''}</b><small>${esc(how.get(p.id))}</small></span></button></li>`,
        )
        .join('')}</ul>
      <div class="actions"><button class="btn primary" value="ok">Done</button></div>`,
@@ -2654,12 +2658,13 @@ const toCheck = () => Object.values(S.people).filter((p) => p.needsCheck);
 function openToCheck() {
   const list = toCheck().sort((a, b) => fullName(a).localeCompare(fullName(b)));
   if (!list.length) return toast('Nobody is marked as needing a check.');
+  const how = lookup(() => new Map(list.map((p) => [p.id, howToFind(p.id)])));
   const { d } = htmlDialog(
     `<h2>Needs checking</h2>
      <p class="hint">People someone wasn’t sure about. Pick one to see them; untick “Needs checking” in their details once it’s settled.</p>
      <ul class="bday-list">${list
        .map(
-         (p) => `<li><button type="button" data-goto="${esc(p.id)}"><span class="bday-who"><b>${esc(fullName(p))}</b>${p.checkNote ? `<span class="check-what">${esc(p.checkNote)}</span>` : ''}<small>${esc(howToFind(p.id))}</small></span></button></li>`,
+         (p) => `<li><button type="button" data-goto="${esc(p.id)}"><span class="bday-who"><b>${esc(fullName(p))}</b>${p.checkNote ? `<span class="check-what">${esc(p.checkNote)}</span>` : ''}<small>${esc(how.get(p.id))}</small></span></button></li>`,
        )
        .join('')}</ul>
      <div class="actions"><button class="btn primary" value="ok">Done</button></div>`,
@@ -3225,10 +3230,15 @@ function doRedo() {
 /* ---------------- the guide ---------------- */
 
 /** "How to use Vamsam". "Show me where" closes it, points at the real button, and offers a way back. */
-function showGuide(start = 0) {
+function showGuide(start = 0, { must = false } = {}) {
   setSetting('tutorialSeen', true);
   openTutorial({
     start,
+    must,
+    onFinish: () => {
+      setSetting('tutorialDone', true);
+      setSetting('tutorialDue', false);
+    },
     canShow: () => !$('#shell').hidden,
     onShow: (sel, page) => {
       if (sel.startsWith('#panel') && L.panelClosed) setPanelClosed(false);
@@ -3243,6 +3253,15 @@ function showGuide(start = 0) {
       toast('It’s the part flashing red.', false, { label: 'Back to the guide', run: () => showGuide(page) });
     },
   });
+}
+
+/** Someone just said who they are: the guide opens and stays until its last page, once per computer. */
+function guideAfterThisIsMe() {
+  if (L.tutorialDone) return;
+  setSetting('tutorialDue', true); // closing Vamsam halfway brings it back next time
+  setTimeout(() => {
+    if (!document.querySelector('dialog.tut')) showGuide(0, { must: true });
+  }, 500);
 }
 
 /* ---------------- wiring ---------------- */
@@ -3523,7 +3542,8 @@ if (IS_MAC) {
     const last = trees.find((t) => t.id === L.lastTree) || trees[0];
     if (last) await show(last.id);
     else renderAll();
-    if (last && !L.tutorialSeen && !L.tutorialOffered) {
+    if (last && L.tutorialDue && selfId()) guideAfterThisIsMe();
+    else if (last && !L.tutorialSeen && !L.tutorialOffered) {
       setSetting('tutorialOffered', true);
       setTimeout(() => toast('New: a step-by-step guide to Vamsam, also in ⋯ → How to use Vamsam.', false, { label: 'Open the guide', run: () => showGuide() }), 2500);
     }

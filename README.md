@@ -10,6 +10,7 @@ A family tree app for Tamil families, for Windows and Mac. Free, and everything 
 - Photos, voice recordings, and automatic backups to a folder you choose.
 
 **New here? Read the [step-by-step guide](GUIDE.md):** installing, starting a tree, sharing, merging, and common questions.
+To print it or send it to a relative, [download it as a Word document](https://github.com/rorohecker/vamsam/raw/main/Vamsam-guide.docx).
 
 ## Download
 

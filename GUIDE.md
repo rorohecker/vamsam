@@ -13,24 +13,47 @@ Vamsam is a free family tree app for Windows and Mac. It draws your whole family
 
 You only do this once. You need a Windows 10 or 11 computer, or a Mac with macOS 10.15 or newer. You don’t need a GitHub account.
 
-Expect a warning. Vamsam isn’t registered with Microsoft or Apple because that costs money every year, so your computer will warn you the first time. Only continue if you downloaded it from the link above.
+**Expect a warning.** Your browser or computer will probably say that Vamsam is unknown or might be harmful. The next part explains why, and when you should stop.
+
+### Why your computer warns you
+
+Windows and Macs warn about any app whose maker they don’t recognise. To be recognised, a maker has to pay Microsoft or Apple. Vamsam is free and made for family, so that hasn’t been done.
+
+- **What the warning means:** your computer can’t confirm who made the app. By itself, it doesn’t mean a virus was found.
+- **What it doesn’t tell you:** the warning can’t say that the app is safe either. That is why it matters where you got it.
+- **Why it may come back:** a new version is a new file that few people have downloaded, so you may see the warning again if you install one by hand.
+
+### Before you continue
+
+- Only use the download link in this guide. The web address should start with **github.com/rorohecker/vamsam**.
+- Don’t install a copy that came as an email or chat attachment, or from another website.
+- Check the file name. It starts with **Vamsam** and ends in **x64-setup.exe** on Windows or **universal.dmg** on a Mac.
+- Not sure? Phone the relative who sent you this guide before you open the file.
+
+### Stop if you see this
+
+- **A virus or malware is named,** for example “Virus detected” or “Threat found”. This is different from the usual warning. Don’t open the file. Delete it and tell the relative who sent you this guide.
+- **You are asked to turn off your antivirus.** You never need to do that for Vamsam.
+- **There is no way to continue.** Some computers, such as work computers, block unknown apps completely. Don’t change the security settings to get around it. Ask for help or use another computer.
+- **A Mac says Vamsam is damaged.** Delete the file and download it again. If it says the same thing, stop and ask for help.
 
 ### Windows
 
 1. Open the [download page](https://github.com/rorohecker/vamsam/releases/latest) and scroll to Assets. If the list is closed, click Assets to open it.
 2. Click the file that ends in **x64-setup.exe**.
-3. Open the downloaded file from your Downloads folder.
-4. If a blue box says **Windows protected your PC**, click **More info**, then **Run anyway**.
-5. Wait a few seconds for it to finish, then open Vamsam from the Start menu.
+3. If your browser says the file **isn’t commonly downloaded** or might be harmful, check the file name, then choose to keep it. In Edge, point to the file in the downloads list, click **⋯**, then **Keep**, then **Show more**, then **Keep anyway**. In Chrome, open the downloads list and choose **Keep** or **Download anyway**. The words can differ a little between versions.
+4. Open the downloaded file from your Downloads folder.
+5. A blue box may say **Windows protected your PC**. It only shows a **Don’t run** button at first. Click the small words **More info**. The app should be the Vamsam file you downloaded, and the publisher will say **Unknown publisher**. Then click **Run anyway**.
+6. Wait a few seconds for it to finish, then open Vamsam from the Start menu.
 
 ### Mac
 
 1. Open the [download page](https://github.com/rorohecker/vamsam/releases/latest) and scroll to Assets. If the list is closed, click Assets to open it.
 2. Click the file that ends in **universal.dmg**, then double-click it in Downloads.
 3. Drag the Vamsam icon onto the **Applications** folder.
-4. Open **Applications** and double-click Vamsam. When the Mac says it can’t check the app, click Done or Cancel.
+4. Open **Applications** and double-click Vamsam. The Mac will say it can’t check the app for harmful software, or can’t confirm who made it. Click **Done** or **Cancel**, not **Move to Bin** (or **Move to Trash**).
 5. Open **System Settings** → **Privacy & Security**, scroll down, and click **Open Anyway** next to the message about Vamsam.
-6. Click **Open Anyway** again, and type your Mac password if asked.
+6. Click **Open Anyway** again, and type your Mac password if asked. This allows only Vamsam. The Mac keeps checking your other apps as before.
 
 You can ignore the other files on the download page. Vamsam uses them for updates.
 

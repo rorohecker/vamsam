@@ -190,8 +190,9 @@ const PAGES = [
  * Opens the guide at `start`. `onShow(selector, page)`: "Show me where" was pressed; the guide
  * closes so the real button can be seen, and `onShow` can offer to come back to `page`.
  * `canShow()`: whether the tree screen (with the real buttons) is showing.
+ * `must`: it can't be closed before the last page. `onFinish()`: the last page was reached and closed.
  */
-export function openTutorial({ start = 0, onClose, onShow, canShow = () => true } = {}) {
+export function openTutorial({ start = 0, must = false, onClose, onFinish, onShow, canShow = () => true } = {}) {
   let i = Math.max(0, Math.min(PAGES.length - 1, start));
   const d = document.createElement('dialog');
   d.className = 'dlg tut';
@@ -204,7 +205,7 @@ export function openTutorial({ start = 0, onClose, onShow, canShow = () => true 
       <div class="tut-top">
         <span class="tut-step">Step ${i + 1} of ${PAGES.length}</span>
         <div class="tut-dots-bar" aria-hidden="true">${PAGES.map((_, j) => `<i class="${j === i ? 'on' : j < i ? 'done' : ''}"></i>`).join('')}</div>
-        <button type="button" class="tut-x" data-t="close" aria-label="Close the guide" title="Close the guide">✕</button>
+        ${must && !last ? '' : '<button type="button" class="tut-x" data-t="close" aria-label="Close the guide" title="Close the guide">✕</button>'}
       </div>
       <h2 id="tut-title">${p.title}</h2>
       <div class="tut-body">
@@ -213,7 +214,7 @@ export function openTutorial({ start = 0, onClose, onShow, canShow = () => true 
       </div>
       <div class="tut-actions">
         <button type="button" class="btn" data-t="back"${i ? '' : ' hidden'}>‹ Back</button>
-        ${p.show && canShow() ? '<button type="button" class="btn" data-t="show">Show me where</button>' : ''}
+        ${p.show && !must && canShow() ? '<button type="button" class="btn" data-t="show">Show me where</button>' : ''}
         <button type="button" class="btn primary" data-t="${last ? 'close' : 'next'}">${last ? 'Finish' : 'Next ›'}</button>
       </div>`;
     d.querySelector('.btn.primary').focus();
@@ -228,12 +229,16 @@ export function openTutorial({ start = 0, onClose, onShow, canShow = () => true 
       onShow?.(PAGES[i].show, i);
     }
   });
+  const stay = () => must && i < PAGES.length - 1;
+  d.addEventListener('cancel', (e) => stay() && e.preventDefault());
   d.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && stay()) e.preventDefault(); // a second Esc would close it whatever 'cancel' says
     if (e.key === 'ArrowRight' && i < PAGES.length - 1) (i++, draw());
     if (e.key === 'ArrowLeft' && i > 0) (i--, draw());
   });
   d.addEventListener('close', () => {
     d.remove();
+    if (i === PAGES.length - 1) onFinish?.();
     onClose?.(i);
   });
   draw();

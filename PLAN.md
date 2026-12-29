@@ -354,6 +354,14 @@ Design canvas: https://claude.ai/artifact/DkYL8QXPzLtmRJB1Pwabjj (source in `des
 - "Don't show X's ancestors" is a checkbox, and folding a branch away says that it's temporary and deletes
   nobody.
 
+## Done in 0.15.1
+- "People without a name" and "Needs checking" froze on big trees: each row read every link again. They now use
+  `lookup`, like search (3,400 people in about 0.1 s). Birthdays and opening a hidden person's lotus do too.
+- After "This is me" the guide opens and can't be closed before its last page, once per computer (`tutorialDone`;
+  `tutorialDue` brings it back if Vamsam is closed halfway).
+- The Word guide is in the repo (Vamsam-guide.docx), with more about download warnings. GUIDE.md says the same:
+  change both together.
+
 ## Done in 0.15.0
 - Updating works again: 0.14.x downloaded an update but never installed it (`install()` was missing), and would have
   restarted over and over. 0.15 reads updates.json; latest.json stays at 0.14.1 so those copies keep still, and

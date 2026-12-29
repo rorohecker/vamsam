@@ -559,6 +559,7 @@ function bind(el, id, ctx) {
   el.querySelector('[data-act="setself"]')?.addEventListener('click', () => {
     setSelf(id);
     ctx.onChange(true);
+    ctx.onSetSelf?.();
   });
   el.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
     const name = shortName(P(id));
