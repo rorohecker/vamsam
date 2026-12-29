@@ -9,6 +9,8 @@ A family tree app for Tamil families, for Windows and Mac. Free, and everything 
   you review their changes before anything is merged.
 - Photos, voice recordings, and automatic backups to a folder you choose.
 
+**New here? Read the [step-by-step guide](GUIDE.md):** installing, starting a tree, sharing, merging, and common questions.
+
 ## Download
 
 **[Get the latest version](https://github.com/rorohecker/vamsam/releases/latest)**
@@ -45,7 +47,7 @@ That is expected. [INSTALL.md](INSTALL.md) shows how to get past it. Vamsam upda
 | Bring back a deleted tree | **⋯ → Your family trees…**, then **Deleted trees**. |
 | Bigger text | **⋯ → Text size A+**, and **⋯ → Easier to see**. |
 
-More detail: [INSTALL.md](INSTALL.md). The app also has a guide: **⋯ → How to use Vamsam**.
+More detail: [GUIDE.md](GUIDE.md) and [INSTALL.md](INSTALL.md). The app also has a guide: **⋯ → How to use Vamsam**.
 
 ---
 

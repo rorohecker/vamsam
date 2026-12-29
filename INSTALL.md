@@ -66,7 +66,8 @@ Turn on **Dad's side** or **Mum's side**, then:
 **Different versions of Vamsam are fine.** Files work both ways between older and newer copies
 of the app (locked files need 0.9 or newer). If a file was made with a newer version, Vamsam opens it, keeps every detail, and
 suggests updating so you can see them all. From 0.10 on, Vamsam installs updates by itself
-when it opens, so everyone stays on the same version.
+when it opens, so everyone stays on the same version. (Version 0.14.1 can’t: install the newest one
+over it once.)
 
 ## Comparing people and filtering
 
